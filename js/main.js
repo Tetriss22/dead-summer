@@ -26,7 +26,7 @@ async function start() {
   { const lc = document.getElementById('logo'); if (lc) drawLogo(lc, 1600); window.__logo = () => { const c = document.createElement('canvas'); drawLogo(c, 1600); return c.toDataURL('image/png'); }; }
   const canvas = document.getElementById('gl');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1)); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
@@ -59,7 +59,7 @@ async function start() {
   };
   // headlamp beam: far + narrow when standing, shorter when walking, short + wide + swaying when running
   const BEAM = { stand: { range: 30, ang: 0.24, I: 1500, sway: 0, lead: 15 }, walk: { range: 17, ang: 0.33, I: 800, sway: 0.012, lead: 9 }, run: { range: 10.5, ang: 0.5, I: 760, sway: 0.06, lead: 5.5 } }, beam = { ...BEAM.stand };
-  const torch = new THREE.SpotLight(0xfff0d0, 0, 30, 0.24, 0.6, 2); torch.castShadow = true; torch.shadow.mapSize.set(1024, 1024); torch.shadow.camera.near = 0.4; torch.shadow.camera.far = 34; torch.shadow.bias = -0.002; torch.shadow.normalBias = 0.04;
+  const torch = new THREE.SpotLight(0xfff0d0, 0, 30, 0.24, 0.6, 2); torch.castShadow = true; torch.shadow.mapSize.set(512, 512); torch.shadow.camera.near = 0.4; torch.shadow.camera.far = 34; torch.shadow.bias = -0.002; torch.shadow.normalBias = 0.04;
   scene.add(torch, torch.target);
   const coneU = { uOp: { value: 0 } };
   const cone = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 28, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: coneU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -124,17 +124,17 @@ async function start() {
   const hud = new Hud();
 
   // ---------------- post
-  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: qs.has('noaa') ? 0 : 4, stencilBuffer: true });
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: qs.has('hq') ? 4 : 0, stencilBuffer: true });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.5, 0.6, 1.0); composer.addPass(bloom);
   const tilt = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, uFocus: { value: 0.5 }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uAmt: { value: 1 } },
+    uniforms: { tDiffuse: { value: null }, uN: { value: 20 }, uFocus: { value: 0.5 }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uAmt: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float uFocus; uniform vec2 uRes; uniform float uAmt; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uN; uniform float uFocus; uniform vec2 uRes; uniform float uAmt; varying vec2 vUv;
       void main(){ float d = abs(vUv.y - uFocus); float r = smoothstep(0.12, 0.5, d) * uRes.y * 0.0095 * uAmt;
         vec3 c = texture2D(tDiffuse, vUv).rgb; float n = 1.0;
-        if (r > 0.3) { for (int i = 0; i < 20; i++) { float fi = float(i); float a = fi*2.39996; float rad = sqrt((fi+0.5)/20.0)*r; c += texture2D(tDiffuse, vUv + vec2(cos(a),sin(a))*rad/uRes).rgb; n += 1.0; } }
+        if (r > 0.3) { for (int i = 0; i < 20; i++) { float fi = float(i); if (fi >= uN) break; float a = fi*2.39996; float rad = sqrt((fi+0.5)/uN)*r; c += texture2D(tDiffuse, vUv + vec2(cos(a),sin(a))*rad/uRes).rgb; n += 1.0; } }
         gl_FragColor = vec4(c/n, 1.0); }`,
   });
   composer.addPass(tilt);
@@ -160,6 +160,7 @@ async function start() {
     keys[e.code] = true;
     if (e.code === 'F1') { e.preventDefault(); const h = document.getElementById('help'); h.style.display = h.style.display === 'block' ? 'none' : 'block'; }
     if (e.code === 'BracketLeft') env.setTime(env.time - 1); if (e.code === 'BracketRight') env.setTime(env.time + 1); if (e.code === 'KeyT') env.setTime(env.time + 3);
+    if (e.code === 'KeyQ') { setQuality(quality === 'low' ? 'auto' : 'low'); }
     if (e.code === 'KeyR') { env.auto = false; env.rainTarget = env.rainTarget > 0 ? 0 : 0.8; hud.toast(env.rainTarget ? 'RAIN' : 'CLEARING'); }
     if (e.code === 'Digit1') { player.torchOn = !player.torchOn; player.slot = player.torchOn ? 0 : -1; sfx('click'); }
     if (e.code === 'KeyL') { player.torchOn = !player.torchOn; sfx('click'); }
@@ -283,9 +284,17 @@ async function start() {
     env.inside = any;
   }
   let lightPool = { update() {} };
+  // ---------------- performance: adaptive resolution + quality toggle (Q)
+  let quality = qs.get('q') || 'auto', pr = Math.min(window.devicePixelRatio, 1), prMax = Math.min(window.devicePixelRatio, 1), ftAcc = 0, ftN = 0, ftT = 0;
+  function applyPR(v) { pr = Math.max(0.5, Math.min(prMax, v)); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); tilt.uniforms.uRes.value.set(innerWidth * pr, innerHeight * pr); }
+  function setQuality(q) { quality = q; const low = q === 'low'; bloom.enabled = !low; tilt.uniforms.uN.value = low ? 8 : 20; torch.castShadow = !low; env.dir.shadow.mapSize.set(low ? 1024 : 2048, low ? 1024 : 2048); if (env.dir.shadow.map) { env.dir.shadow.map.dispose(); env.dir.shadow.map = null; } applyPR(low ? 0.6 : prMax); hud.toast(low ? 'QUALITY: LOW (Q)' : 'QUALITY: AUTO (Q)'); }
   function frame() {
     requestAnimationFrame(frame); if (manual) return;
-    const now = performance.now(), dt = started ? Math.min(0.05, (now - last) / 1000) : 0; last = now; tick(dt);
+    const now = performance.now(), raw = (now - last) / 1000, dt = started ? Math.min(0.05, raw) : 0; last = now;
+    if (started && raw < 0.5) { ftAcc += raw; ftN++; ftT += raw; if (ftT > 1.2) { const avg = ftAcc / ftN; ftAcc = ftN = ftT = 0;
+      if (avg > 1 / 38 && pr > 0.55) applyPR(pr - (avg > 1 / 22 ? 0.15 : 0.08)); else if (avg < 1 / 57 && pr < prMax && quality !== 'low') applyPR(pr + 0.05);
+      if (avg > 1 / 25 && pr <= 0.56 && quality === 'auto') setQuality('low'); } }
+    tick(dt);
   }
   function tick(dt, render = true) {
     wetU.uTime.value += dt; rimU.value = env.night;
@@ -330,6 +339,7 @@ async function start() {
     tmp.copy(player.p).setY(player.p.y + 1).project(camera); tilt.uniforms.uFocus.value = tmp.y * 0.5 + 0.5; tilt.uniforms.uAmt.value = 1 - skyLook;
     finish.uniforms.uTime.value = wetU.uTime.value; finish.uniforms.uDay.value = env.dayF; finish.uniforms.uRain.value = env.rain;
     bloom.strength = 0.4 + 0.12 * env.night;
+    env.dir.shadow.autoUpdate = false; if ((frames & 1) === 0 || dt === 0) env.dir.shadow.needsUpdate = true;
     if (render) composer.render(dt);
     frames++; G.frames = frames;
   }

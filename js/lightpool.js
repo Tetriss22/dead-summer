@@ -5,7 +5,7 @@
 // data only and drive a constant set of POOL point lights toward the lamps nearest the player.
 import * as THREE from 'three';
 
-const POOL = 10;
+const POOL = 8;
 
 export function makeLightPool(scene, keep = []) {
   const keepSet = new Set(keep);
