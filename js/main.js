@@ -14,6 +14,7 @@ import { drawLogo } from './logo.js';
 import { ITEMS, DEFAULTS, equip, dressDefault, gearStats, pickupMesh } from './gear.js';
 import { Env } from './env.js';
 import { Hud } from './hud.js';
+import { makeLightPool } from './lightpool.js';
 import { makeHuman, dressHero, animateHuman, refreshSilhouette, Zombie, loadChars, rimU, events, floorY, addRim, pose, mk, G as GEO, pt } from './entities.js';
 
 const qs = new URLSearchParams(location.search);
@@ -281,6 +282,7 @@ async function start() {
     }
     env.inside = any;
   }
+  let lightPool = { update() {} };
   function frame() {
     requestAnimationFrame(frame); if (manual) return;
     const now = performance.now(), dt = started ? Math.min(0.05, (now - last) / 1000) : 0; last = now; tick(dt);
@@ -315,6 +317,7 @@ async function start() {
     tmp.copy(camT).setY(camT.y + 1); if (skyLook > 0.001) { tmp2.copy(camera.position).addScaledVector(env.night > 0.5 ? env.moonDir : env.sunDir, 60); tmp2.y -= 5; tmp.lerp(tmp2, skyLook); } camera.lookAt(tmp);
     env.update(dt, camT, camera.position);
     if (world.flicker) for (const l of world.flicker) { const n = Math.sin(wetU.uTime.value * 31 + l.position.x) * Math.sin(wetU.uTime.value * 7.3 + l.position.z); l.intensity *= n > 0.25 ? 0.12 : 1; }
+    lightPool.update(player.p);
     // interaction prompt
     near = null; let nd = 1e9; if (!player.driving) for (const it of world.interact) { if ((it.floor ?? 0) !== player.floor || (it.bat && it.cool > 0)) continue; const d = Math.hypot(it.x - player.p.x, it.z - player.p.z); if (d < it.r && d < nd) { nd = d; near = it; } }
     camera.updateMatrixWorld();
@@ -350,6 +353,8 @@ async function start() {
     stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, programs: renderer.info.programs.length }),
   };
   if (qs.has('debug')) window.__game = G;
+  lightPool = makeLightPool(scene, [aura, tailL, muzzle]); G.lightPool = lightPool;
+  { const ld = document.getElementById('load'); ld.textContent = 'DEAD SUMMER — PREPARING SHADERS…'; tick(0, false); try { await renderer.compileAsync(scene, camera); } catch (e) { /* compiles on first frame instead */ } }
   document.getElementById('load').remove();
   frame();
   G.ready = true;
