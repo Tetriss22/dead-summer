@@ -284,15 +284,16 @@ async function start() {
     env.inside = any;
   }
   let lightPool = { update() {} };
+  const camFr = new THREE.Frustum(), camPV = new THREE.Matrix4(), camSph = new THREE.Sphere(new THREE.Vector3(), 2.2);
   // ---------------- performance: adaptive resolution + quality toggle (Q)
-  let quality = qs.get('q') || 'auto', pr = Math.min(window.devicePixelRatio, 1), prMax = Math.min(window.devicePixelRatio, 1), ftAcc = 0, ftN = 0, ftT = 0;
+  let quality = qs.get('q') || 'auto', pr = Math.min(window.devicePixelRatio, 1), prMax = Math.min(window.devicePixelRatio, 1), ftAcc = 0, ftN = 0, ftT = 0, fastN = 0;
   function applyPR(v) { pr = Math.max(0.5, Math.min(prMax, v)); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); tilt.uniforms.uRes.value.set(innerWidth * pr, innerHeight * pr); }
   function setQuality(q) { quality = q; const low = q === 'low'; bloom.enabled = !low; tilt.uniforms.uN.value = low ? 8 : 20; torch.castShadow = !low; env.dir.shadow.mapSize.set(low ? 1024 : 2048, low ? 1024 : 2048); if (env.dir.shadow.map) { env.dir.shadow.map.dispose(); env.dir.shadow.map = null; } applyPR(low ? 0.6 : prMax); hud.toast(low ? 'QUALITY: LOW (Q)' : 'QUALITY: AUTO (Q)'); }
   function frame() {
     requestAnimationFrame(frame); if (manual) return;
     const now = performance.now(), raw = (now - last) / 1000, dt = started ? Math.min(0.05, raw) : 0; last = now;
     if (started && raw < 0.5) { ftAcc += raw; ftN++; ftT += raw; if (ftT > 1.2) { const avg = ftAcc / ftN; ftAcc = ftN = ftT = 0;
-      if (avg > 1 / 38 && pr > 0.55) applyPR(pr - (avg > 1 / 22 ? 0.15 : 0.08)); else if (avg < 1 / 57 && pr < prMax && quality !== 'low') applyPR(pr + 0.05);
+      if (avg > 1 / 38 && pr > 0.55) { fastN = 0; applyPR(pr - (avg > 1 / 22 ? 0.15 : 0.08)); } else if (avg < 1 / 57 && pr < prMax && quality !== 'low') { if (++fastN >= 4) { fastN = 0; applyPR(pr + 0.05); } } else fastN = 0;
       if (avg > 1 / 25 && pr <= 0.56 && quality === 'auto') setQuality('low'); } }
     tick(dt);
   }
@@ -310,7 +311,10 @@ async function start() {
     { const pk = ugK; ugK = Math.max(0, Math.min(1, ugK + (ugWant ? 1 : -1) * dt / 0.8)); if (pk === 0 && ugK > 0) sfx('whoosh'); if (pk === 1 && ugK < 1) sfx('whoosh'); const hid = ugK >= 1;
       if (hid !== surfHid) { surfHid = hid; for (const o of surface) { if (hid) { o.userData.vis = o.visible; o.visible = false; } else o.visible = o.userData.vis ?? true; } if (hid) hud.toast('SUBWAY STATION'); }
       env.ugK = ugK; env.under = ugK > 0.5; env.surfR = hid ? 400 : 170 * ugK * ugK; world.subway.group.visible = player.p.y < -0.25 || ugK > 0; }
-    for (const z of zombies) { const vis = z.floor === 2 ? world.subway.group.visible : !surfHid; z.h.root.visible = vis; if (vis) z.update(dt, player, camera.quaternion, frozen); }
+    // characters: always simulate on the active layer, but only draw the ones inside the camera view (skinned meshes are the heaviest thing in the frame)
+    camFr.setFromProjectionMatrix(camPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const z of zombies) { const act = z.floor === 2 ? world.subway.group.visible : !surfHid; if (act) z.update(dt, player, camera.quaternion, frozen);
+      camSph.center.set(z.p.x, z.p.y + 0.9, z.p.z); z.h.root.visible = act && camFr.intersectsSphere(camSph); }
     { // segmented health bar next to the zombie you are aiming at / just hit
       let tz = null, bd = 30; if (player.slot === 3 && !player.driving) { for (const z of zombies) { if (z.dead || z.floor !== player.floor) continue; tmp.subVectors(z.p, player.p); const al = tmp.dot(aim); if (al < 0.3 || al > bd) continue; if (Math.abs(tmp.x * aim.z - tmp.z * aim.x) < 0.6) { bd = al; tz = z; } } }
       if (!tz) for (const z of zombies) if (!z.dead && z.hitT > 0 && z.floor === player.floor && (!tz || z.hitT > tz.hitT)) tz = z;
