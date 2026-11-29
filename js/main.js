@@ -284,11 +284,12 @@ async function start() {
     env.inside = any;
   }
   let lightPool = { update() {} };
+  const drawList = [];
   const camFr = new THREE.Frustum(), camPV = new THREE.Matrix4(), camSph = new THREE.Sphere(new THREE.Vector3(), 2.2);
   // ---------------- performance: adaptive resolution + quality toggle (Q)
   let quality = qs.get('q') || 'auto', pr = Math.min(window.devicePixelRatio, 1), prMax = Math.min(window.devicePixelRatio, 1), ftAcc = 0, ftN = 0, ftT = 0, fastN = 0;
   function applyPR(v) { pr = Math.max(0.5, Math.min(prMax, v)); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); tilt.uniforms.uRes.value.set(innerWidth * pr, innerHeight * pr); }
-  function setQuality(q) { quality = q; const low = q === 'low'; bloom.enabled = !low; tilt.uniforms.uN.value = low ? 8 : 20; torch.castShadow = !low; env.dir.shadow.mapSize.set(low ? 1024 : 2048, low ? 1024 : 2048); if (env.dir.shadow.map) { env.dir.shadow.map.dispose(); env.dir.shadow.map = null; } applyPR(low ? 0.6 : prMax); hud.toast(low ? 'QUALITY: LOW (Q)' : 'QUALITY: AUTO (Q)'); }
+  function setQuality(q) { quality = q; const low = q === 'low'; bloom.enabled = !low; tilt.uniforms.uN.value = low ? 8 : 20; torch.castShadow = !low; env.dir.shadow.mapSize.set(low ? 1024 : 2048, low ? 1024 : 2048); if (env.dir.shadow.map) { env.dir.shadow.map.dispose(); env.dir.shadow.map = null; } applyPR(low ? Math.min(prMax, 0.8) : prMax); hud.toast(low ? 'QUALITY: LOW (Q)' : 'QUALITY: AUTO (Q)'); }
   function frame() {
     requestAnimationFrame(frame); if (manual) return;
     const now = performance.now(), raw = (now - last) / 1000, dt = started ? Math.min(0.05, raw) : 0; last = now;
@@ -313,8 +314,12 @@ async function start() {
       env.ugK = ugK; env.under = ugK > 0.5; env.surfR = hid ? 400 : 170 * ugK * ugK; world.subway.group.visible = player.p.y < -0.25 || ugK > 0; }
     // characters: always simulate on the active layer, but only draw the ones inside the camera view (skinned meshes are the heaviest thing in the frame)
     camFr.setFromProjectionMatrix(camPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    drawList.length = 0;
     for (const z of zombies) { const act = z.floor === 2 ? world.subway.group.visible : !surfHid; if (act) z.update(dt, player, camera.quaternion, frozen);
-      camSph.center.set(z.p.x, z.p.y + 0.9, z.p.z); z.h.root.visible = act && camFr.intersectsSphere(camSph); }
+      camSph.center.set(z.p.x, z.p.y + 0.9, z.p.z); const inView = act && camFr.intersectsSphere(camSph); z.h.root.visible = false; if (inView) { z._d = (z.p.x - player.p.x) ** 2 + (z.p.z - player.p.z) ** 2; drawList.push(z); } }
+    // skinned characters are the most expensive thing to draw: cap how many are drawn, and only the nearest cast shadows
+    drawList.sort((a, b) => a._d - b._d); const maxDraw = quality === 'low' ? 7 : 12, maxShadow = quality === 'low' ? 0 : 4;
+    for (let i = 0; i < drawList.length && i < maxDraw; i++) { const z = drawList[i]; z.h.root.visible = true; const sh = i < maxShadow; if (z._sh !== sh) { z._sh = sh; z.h.root.traverse((o) => { if (o.isMesh) o.castShadow = sh; }); } }
     { // segmented health bar next to the zombie you are aiming at / just hit
       let tz = null, bd = 30; if (player.slot === 3 && !player.driving) { for (const z of zombies) { if (z.dead || z.floor !== player.floor) continue; tmp.subVectors(z.p, player.p); const al = tmp.dot(aim); if (al < 0.3 || al > bd) continue; if (Math.abs(tmp.x * aim.z - tmp.z * aim.x) < 0.6) { bd = al; tz = z; } } }
       if (!tz) for (const z of zombies) if (!z.dead && z.hitT > 0 && z.floor === player.floor && (!tz || z.hitT > tz.hitT)) tz = z;
@@ -368,6 +373,10 @@ async function start() {
   };
   if (qs.has('debug')) window.__game = G;
   lightPool = makeLightPool(scene, [aura, tailL, muzzle]); G.lightPool = lightPool;
+  { // integrated GPUs (laptops) start in low quality; Q switches back
+    let gpu = ''; try { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch (e) { /* unknown */ }
+    G.gpu = gpu; if (!qs.get('q') && /Intel|UHD|Iris|Radeon\(TM\) Graphics|Radeon Graphics|Vega|Mali|Adreno|Apple M|SwiftShader|llvmpipe/i.test(gpu) && !/RTX|GTX|RX \d/i.test(gpu)) setQuality('low');
+    else if (qs.get('q') === 'low') setQuality('low'); }
   { const ld = document.getElementById('load'); ld.textContent = 'DEAD SUMMER — PREPARING SHADERS…'; tick(0, false); try { await renderer.compileAsync(scene, camera); } catch (e) { /* compiles on first frame instead */ } }
   document.getElementById('load').remove();
   frame();
