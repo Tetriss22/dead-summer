@@ -53,7 +53,12 @@ export class AudioEngine {
     const c = this.ctx, s = c.createOscillator(), gn = c.createGain(); s.type = w; s.frequency.setValueAtTime(f, t); if (f1) s.frequency.exponentialRampToValueAtTime(f1, t + a + d);
     s.connect(gn); gn.connect(o); this.env(gn, t, a, d, g); s.start(t); s.stop(t + a + d + 0.05); return a + d;
   }
-  click(o, t, f, g) { this.nz(o, t, { ft: 'bandpass', f, q: 2.5, d: 0.018, g }); this.tn(o, t, { f: f * 1.7, d: 0.03, g: g * 0.25 }); return 0.05; }
+  click(o, t, f, g) { this.nz(o, t, { ft: 'bandpass', f: Math.max(2200, f * 2), q: 0.8, d: 0.005, g: g }); this.ring(o, t, f * 1.9, 0.035, g * 0.5); return 0.05; }
+  // metal resonance: a noise impulse through a narrow band-pass (no oscillator, so it rings like metal instead of beeping)
+  ring(o, t, f, d, g, q = 22) { this.nz(o, t, { ft: 'bandpass', f, q, a: 0.0008, d, g: g * Math.sqrt(q) * 0.55 }); }
+  // one mechanical event: sharp transient + metal ring(s) + optional low body thump
+  mech(o, t, { tr = 0.6, f = 3200, f2 = 0, d = 0.06, rg = 0.5, body = 0, bf = 180 } = {}) { this.nz(o, t, { ft: 'bandpass', f: 4200, q: 0.8, d: 0.004, g: tr * 1.3 }); this.ring(o, t, f, d, rg); if (f2) this.ring(o, t, f2, d * 0.7, rg * 0.6); if (body) this.nz(o, t, { n: 'b', ft: 'lowpass', f: bf, d: 0.05, g: body }); }
+  scrape(o, t, { f = 2200, f1 = 3400, d = 0.07, g = 0.25 } = {}) { this.nz(o, t, { ft: 'bandpass', f, f1, q: 3, a: d * 0.3, d: d * 0.7, g }); this.nz(o, t, { ft: 'bandpass', f: 5500, q: 1.2, a: d * 0.3, d: d * 0.7, g: g * 0.3 }); }
   // ------------------------------------------------------------------ reverb
   ir(kind) {
     if (this.irs[kind]) return this.irs[kind];
@@ -89,40 +94,30 @@ export class AudioEngine {
     if (R.duck) this.duck = Math.max(this.duck, R.duck);
   }
   // ------------------------------------------------------------------ persistent beds: ambience + music
-  // ---------------------------------------------------------------- rain: granular droplet beds (rendered once), live plops, thunder
-  // A loop buffer of `rate` droplet impacts per second: each droplet is a 2-15 ms damped resonance (pitch 1.5-8 kHz by default) with a tiny
-  // click, power-law amplitudes (many tiny, few loud), equal-power stereo spread. Wrapped around the end so the loop is seamless.
-  dropBuf(sec, rate, o = {}) {
-    const c = this.ctx, sr = c.sampleRate, n = Math.floor(sec * sr), b = c.createBuffer(2, n, sr), L = b.getChannelData(0), R = b.getChannelData(1);
-    const { fLo = 1500, fHi = 8000, dLo = 0.002, dHi = 0.015, low = 0.2, lowLo = 450, lowHi = 1400, partials = 1, ring = 1, click = 0.5, curve = 4 } = o;
-    for (let k = 0, cnt = Math.floor(rate * sec); k < cnt; k++) {
-      const t0 = Math.random() * n | 0, lo = Math.random() < low, f = lo ? rr(lowLo, lowHi) : fLo * Math.pow(fHi / fLo, Math.random()), tau = rr(dLo, dHi) * (lo ? 1.6 : 1) * ring / 5;
-      const amp = 0.03 + Math.pow(Math.random(), curve), pan = Math.random() * Math.PI / 2, gl = Math.cos(pan), gr = Math.sin(pan), len = Math.min(Math.floor(tau * 6 * sr), Math.floor(0.05 * sr)), ph = Math.random() * 6.28;
-      for (let i = 0; i < len; i++) { const e = Math.exp(-i / (tau * sr)); let v = Math.sin(ph + 6.2832 * f * i / sr); for (let p = 1; p < partials; p++) v += Math.sin(ph * p + 6.2832 * f * (1 + p * 1.37) * i / sr) * 0.5 / p;
-        v *= amp * e; if (i < 10) v += amp * click * (Math.random() * 2 - 1) * (1 - i / 10); const ix = (t0 + i) % n; L[ix] += v * gl; R[ix] += v * gr; } }
-    let ss = 0; for (let i = 0; i < n; i++) ss += L[i] * L[i] + R[i] * R[i]; const g = 0.12 / Math.sqrt(ss / (2 * n) + 1e-12); for (let i = 0; i < n; i++) { L[i] *= g; R[i] *= g; }
-    return b;
-  }
+  // ---------------------------------------------------------------- rain: recorded loop if present (assets/audio/rain_loop.mp3, optional
+  // rain_indoor_loop.mp3), looped with crossfades and following the rain amount; otherwise only a very quiet soft bed + rare thunder.
   rainBeds(A, loop) {
-    const c = this.ctx, t = c.currentTime, R = this.rainL = {};
-    if (!this._rb) this._rb = { light: this.dropBuf(5.3, 420), heavy: this.dropBuf(6.1, 2600, { low: 0.3, curve: 3 }), tin: this.dropBuf(4.7, 70, { fLo: 2200, fHi: 5200, dLo: 0.02, dHi: 0.045, low: 0, partials: 3, click: 0.25, curve: 2.5 }),
-      leaf: this.dropBuf(5.7, 900, { fLo: 700, fHi: 2600, dLo: 0.003, dHi: 0.009, low: 0.4, lowLo: 300, lowHi: 700, click: 1.2, curve: 3 }) };
+    const c = this.ctx, R = this.rainL = { files: {}, play: {} };
     R.lp = c.createBiquadFilter(); R.lp.type = 'lowpass'; R.lp.frequency.value = 16000; R.lp.Q.value = 0.5; R.lp.connect(A);
-    const src = (buf, out, off) => { const s2 = c.createBufferSource(), g = c.createGain(); s2.buffer = buf; s2.loop = true; g.gain.value = 0; s2.connect(g); g.connect(out); s2.start(t, off ?? Math.random() * buf.duration); return g; };
-    R.light = src(this._rb.light, R.lp); R.heavy = src(this._rb.heavy, R.lp); R.tin = src(this._rb.tin, R.lp); R.leaf = src(this._rb.leaf, R.lp);
-    // indoors: the same droplets heard through a roof = low muffled drumming
-    const dl = c.createBiquadFilter(); dl.type = 'lowpass'; dl.frequency.value = 420; dl.Q.value = 0.8; const dp = c.createBiquadFilter(); dp.type = 'peaking'; dp.frequency.value = 140; dp.gain.value = 6; dl.connect(dp); dp.connect(A); R.drum = src(this._rb.heavy, dl);
-    const w = loop('p', 'lowpass', 900, 0.5, R.lp); R.wash = w.g; // very low body bed
+    R.out = c.createGain(); R.out.gain.value = 0; R.out.connect(R.lp); R.in = c.createGain(); R.in.gain.value = 0; R.in.connect(A);
+    R.bed = loop('p', 'lowpass', 600, 0.5, R.lp).g;
+    if (this.offline || typeof fetch === 'undefined') return;
+    for (const [k, f] of [['out', 'rain_loop.mp3'], ['in', 'rain_indoor_loop.mp3']]) fetch('./assets/audio/' + f).then((r) => (r.ok ? r.arrayBuffer() : null)).then((ab) => ab && c.decodeAudioData(ab)).then((buf) => { if (buf) R.files[k] = buf; }).catch(() => {});
+  }
+  // keeps a recorded loop going: overlapping copies with 1.5 s equal-power crossfades (hides mp3 padding and the loop seam)
+  rainLoop(key, out, now) {
+    const R = this.rainL, buf = R.files[key]; if (!buf) return; const P = R.play[key] ??= { next: 0 }, X = Math.min(1.5, buf.duration / 4);
+    if (now < P.next - 0.4) return; const c = this.ctx, t = Math.max(now + 0.05, P.next), s2 = c.createBufferSource(), g = c.createGain(); s2.buffer = buf; s2.connect(g); g.connect(out);
+    const N = 16, up = new Float32Array(N), dn = new Float32Array(N); for (let i = 0; i < N; i++) { up[i] = Math.sin(i / (N - 1) * Math.PI / 2); dn[i] = Math.cos(i / (N - 1) * Math.PI / 2); }
+    g.gain.setValueAtTime(0, t); g.gain.setValueCurveAtTime(up, t, X); g.gain.setValueCurveAtTime(dn, t + buf.duration - X - 0.05, X); s2.start(t); s2.stop(t + buf.duration); P.next = t + buf.duration - X - 0.05;
   }
   rainUpdate(s, now, k, sub, ins, out) {
-    const R = this.rainL, r = s.rain, T = this.tim, sf = s.rainSurf || 'hard', st = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-    const o = sub ? 0 : 1, lightK = st(0.02, 0.35, r) * (1 - st(0.45, 0.9, r) * 0.6), heavyK = st(0.3, 0.95, r), dryOut = out ? 1 : 0;
-    R.light.gain.setTargetAtTime(o * dryOut * lightK * 0.5, now, 0.5); R.heavy.gain.setTargetAtTime(o * dryOut * heavyK * 0.55, now, 0.5);
-    R.tin.gain.setTargetAtTime(o * (sf === 'metal' ? 1 : 0) * st(0.05, 0.6, r) * 0.5, now, 0.3); R.leaf.gain.setTargetAtTime(o * dryOut * (sf === 'leaf' ? 0.5 : 0.12) * st(0.05, 0.7, r), now, 0.5);
-    R.drum.gain.setTargetAtTime(ins ? st(0.05, 0.8, r) * 0.9 : 0, now, 0.5); R.wash.gain.setTargetAtTime(o * r * (ins ? 0.012 : 0.02), now, 0.6); R.lp.frequency.setTargetAtTime(ins ? 1100 : 16000, now, 0.3);
-    // heavier drops into puddles: a quick downward bubble chirp
-    if (out && r > 0.1 && (T.plop -= k) <= 0) { T.plop = rr(0.03, 0.22) / (r * r + 0.05); const n = 1 + (Math.random() * 3 | 0);
-      this.oneShot(this.bus.amb, now + 0.01, (o2, t) => { for (let i = 0; i < n; i++) { const f = rr(450, 900), tt = t + rr(0, 0.09); this.tn(o2, tt, { f, f1: f * rr(0.45, 0.65), a: 0.002, d: rr(0.02, 0.06), g: rr(0.01, 0.035) * (0.5 + r) }); } }, rr(-0.9, 0.9), 0.08); }
+    const R = this.rainL, r = s.rain, T = this.tim, st = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); }, I = st(0.03, 0.9, r);
+    const hasOut = !!R.files.out, hasIn = !!R.files.in;
+    if (r > 0.02) { this.rainLoop('out', R.out, now); if (ins) this.rainLoop('in', R.in, now); }
+    R.out.gain.setTargetAtTime(sub ? I * 0.02 : ins && hasIn ? 0 : I * 0.55, now, 0.6); R.in.gain.setTargetAtTime(ins ? I * 0.55 : 0, now, 0.6);
+    R.lp.frequency.setTargetAtTime(sub ? 350 : ins ? 900 : 16000, now, 0.4);
+    R.bed.gain.setTargetAtTime(sub ? 0 : r * (hasOut ? 0 : 0.008), now, 0.8); // no recording: just a very quiet soft bed
     // distant thunder when it pours
     if (!sub && r > 0.62 && (T.thunder -= k) <= 0) { T.thunder = rr(18, 45); const pan = rr(-0.7, 0.7), mf = ins ? 0.6 : 1;
       this.oneShot(this.bus.amb, now + 0.05, (o2, t) => { this.nz(o2, t, { n: 'b', ft: 'lowpass', f: 160, a: 0.6, d: 4.5, g: 0.55 * mf }); for (let i = 0; i < 4; i++) this.nz(o2, t + 0.3 + i * rr(0.4, 0.9), { n: 'b', ft: 'lowpass', f: rr(180, 320), a: 0.08, d: rr(0.6, 1.4), g: rr(0.2, 0.4) * mf }); this.nz(o2, t, { n: 'p', ft: 'bandpass', f: 500, q: 0.7, a: 0.05, d: 0.8, g: 0.06 * mf }); }, pan, 0.5); }
@@ -230,7 +225,6 @@ export class AudioEngine {
     // crickets at night outdoors, drips, distant dog, subway drips
     if (out && nt > 0.4 && rain < 0.5 && (T.cr -= k) <= 0) { T.cr = rr(0.08, 0.3); const f = rr(4100, 4900), n = 2 + (Math.random() * 3 | 0), g = rr(0.006, 0.02) * nt;
       this.oneShot(this.bus.amb, now + 0.01, (o, t) => { const os = c.createOscillator(), gg = c.createGain(); os.frequency.value = f; gg.gain.value = 0; os.connect(gg); gg.connect(o); for (let i = 0; i < n; i++) { gg.gain.setValueAtTime(g, t + i * 0.034); gg.gain.setValueAtTime(0, t + i * 0.034 + 0.016); } os.start(t); os.stop(t + n * 0.034 + 0.05); }, rr(-1, 1), 0); }
-    if (ins && rain > 0.2 && (T.drip -= k) <= 0) { T.drip = rr(0.25, 1.4) / rain; this.oneShot(this.bus.amb, now + 0.01, (o, t) => { let tt = t; for (let i = 0, n = 1 + (Math.random() * 4 | 0); i < n; i++) { const f = rr(1100, 2600); this.tn(o, tt, { f, f1: f * 1.6, a: 0.002, d: 0.03, g: 0.035 }); tt += rr(0.03, 0.12); } }, rr(-0.8, 0.8), 0.25); } // gutter drips / trickle
     if (sub && (T.sdrip -= k) <= 0) { T.sdrip = rr(0.6, 2.8); this.oneShot(this.bus.amb, now + 0.01, (o, t) => { const f = rr(900, 1700); this.tn(o, t, { f, f1: f * 0.5, d: 0.05, g: 0.06 }); }, rr(-1, 1), 0.9); }
     if (!sub && (T.dog -= k) <= 0) { T.dog = rr(25, 70); const n = 2 + (Math.random() * 3 | 0), base = rr(380, 520), pan = rr(-0.9, 0.9);
       this.oneShot(this.bus.amb, now + 0.01, (o, t) => { for (let i = 0; i < n; i++) { const tt = t + i * rr(0.32, 0.45); this.voc(o, tt, { f: base * rr(0.95, 1.05), f1: base * 0.7, d: 0.13, form: [800, 1500, 2600], g: 0.07, breath: 0.4, lp: 1400 }); } }, pan, 0.6); }
@@ -274,20 +268,26 @@ export const RECIPES = {
     this.nz(o, t, { ft: 'highpass', f: 2600 * r, d: 0.005, g: 1.0 * nf }); this.nz(o, t, { ft: 'bandpass', f: 1100 * r, q: 1.1, a: 0.001, d: 0.05, g: 2.0 });
     this.tn(o, t, { f: 190 * r, f1: 85, d: 0.06, g: 0.9 }); this.nz(o, t + 0.01, { n: 'b', ft: 'lowpass', f: 1100 * (1 - far * 0.5), a: 0.01, d: 0.3 * (1 + far), g: 0.22 });
     return 0.5 + far * 0.4; } },
-  dry: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.nz(o, t, { ft: 'highpass', f: 3200, d: 0.01, g: 0.5 }); this.tn(o, t, { f: 2300, d: 0.025, g: 0.12 }); this.tn(o, t + 0.004, { f: 880, d: 0.02, g: 0.1 }); return 0.06; } },
-  pump: { pri: 4, ref: 3, g: 0.45, fn(o, t) { // rack back ... push forward
-    this.click(o, t, 1300, 0.55); this.nz(o, t + 0.01, { ft: 'bandpass', f: 1800, f1: 1100, q: 1.4, a: 0.02, d: 0.09, g: 0.35 }); this.tn(o, t + 0.11, { f: 2700, d: 0.06, g: 0.08 }); this.click(o, t + 0.11, 1700, 0.6);
-    this.click(o, t + 0.24, 1500, 0.5); this.nz(o, t + 0.25, { ft: 'bandpass', f: 1100, f1: 1900, q: 1.4, a: 0.02, d: 0.08, g: 0.35 }); this.click(o, t + 0.35, 2100, 0.7); this.tn(o, t + 0.35, { f: 3300, d: 0.08, g: 0.08 }); this.tn(o, t + 0.35, { f: 320, f1: 200, d: 0.05, g: 0.25 }); return 0.5; } },
-  bolt: { pri: 4, ref: 3, g: 0.45, fn(o, t) { // lift, back, forward, down
-    [[0, 1500, 2900], [0.14, 2000, 3700], [0.36, 1800, 3400], [0.5, 1300, 2500]].forEach(([d, f, ring], i) => { this.click(o, t + d, f, 0.6); this.tn(o, t + d, { f: ring, d: 0.07, g: 0.09 }); if (i === 1 || i === 2) this.nz(o, t + d - 0.07, { ft: 'bandpass', f: 1400, q: 1.2, a: 0.03, d: 0.05, g: 0.18 }); }); return 0.6; } },
-  magOut: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.click(o, t, 1250, 0.45); this.nz(o, t + 0.05, { ft: 'bandpass', f: 800, q: 1, a: 0.02, d: 0.08, g: 0.2 }); return 0.2; } },
-  magIn: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.nz(o, t, { ft: 'bandpass', f: 600, q: 1.5, d: 0.05, g: 0.6 }); this.click(o, t + 0.01, 1500, 0.5); this.click(o, t + 0.32, 1700, 0.45); this.click(o, t + 0.42, 2100, 0.55); return 0.5; } },
-  shellIn: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.click(o, t, 1100, 0.4); this.nz(o, t + 0.02, { ft: 'bandpass', f: 1500, q: 1, d: 0.05, g: 0.2 }); this.tn(o, t + 0.03, { f: 260, f1: 200, d: 0.04, g: 0.2 }); return 0.12; } },
-  rifleLoad: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.click(o, t, 1700, 0.45); for (let i = 0; i < 4; i++) this.click(o, t + 0.5 + i * 0.32, 1250 + i * 60, 0.35); this.click(o, t + 2.0, 2200, 0.5); this.click(o, t + 2.15, 1300, 0.55); return 2.3; } },
+  dry: { pri: 3, ref: 2, g: 0.4, fn(o, t) { this.mech(o, t, { tr: 0.5, f: 3600, d: 0.03, rg: 0.35 }); return 0.06; } },
+  pump: { pri: 4, ref: 3, g: 0.5, fn(o, t) { // rack back (slide + clack), push forward (heavier lock)
+    this.scrape(o, t, { f: 1300, f1: 2100, d: 0.09, g: 0.35 }); this.mech(o, t + 0.1, { tr: 0.7, f: 2400, f2: 4100, d: 0.07, rg: 0.55, body: 0.35, bf: 220 });
+    this.scrape(o, t + 0.2, { f: 2100, f1: 1300, d: 0.08, g: 0.3 }); this.mech(o, t + 0.3, { tr: 0.9, f: 3600, f2: 2700, d: 0.1, rg: 0.7, body: 0.5, bf: 200 }); return 0.45; } },
+  bolt: { pri: 4, ref: 3, g: 0.5, fn(o, t) { // lift, pull back, push forward, turn down to lock
+    this.mech(o, t, { tr: 0.5, f: 2900, d: 0.05, rg: 0.45 }); this.scrape(o, t + 0.05, { f: 2600, f1: 3600, d: 0.09, g: 0.3 }); this.mech(o, t + 0.15, { tr: 0.6, f: 3800, f2: 5200, d: 0.06, rg: 0.5 });
+    this.scrape(o, t + 0.3, { f: 3500, f1: 2500, d: 0.08, g: 0.28 }); this.mech(o, t + 0.39, { tr: 0.7, f: 3300, d: 0.07, rg: 0.55, body: 0.3 }); this.mech(o, t + 0.5, { tr: 0.8, f: 2500, f2: 4300, d: 0.09, rg: 0.6, body: 0.45, bf: 200 }); return 0.6; } },
+  magOut: { pri: 3, ref: 2, g: 0.5, fn(o, t) { this.mech(o, t, { tr: 0.5, f: 3400, d: 0.035, rg: 0.4 }); this.scrape(o, t + 0.03, { f: 1800, f1: 2800, d: 0.07, g: 0.22 }); this.nz(o, t + 0.12, { n: 'p', ft: 'bandpass', f: 900, q: 1.5, d: 0.03, g: 0.12 }); return 0.2; } },
+  magIn: { pri: 3, ref: 2, g: 0.5, fn(o, t) { // mag seated (double click), slide pulled and released (snap + ring)
+    this.scrape(o, t - 0.02, { f: 2400, f1: 1600, d: 0.04, g: 0.15 }); this.mech(o, t + 0.02, { tr: 0.7, f: 2800, d: 0.04, rg: 0.45, body: 0.35 }); this.mech(o, t + 0.05, { tr: 0.8, f: 3300, d: 0.05, rg: 0.5, body: 0.25 });
+    this.mech(o, t + 0.36, { tr: 0.5, f: 4200, d: 0.04, rg: 0.35 }); this.scrape(o, t + 0.37, { f: 3000, f1: 4200, d: 0.06, g: 0.22 }); this.mech(o, t + 0.47, { tr: 1.0, f: 4600, f2: 3100, d: 0.12, rg: 0.7, body: 0.35, bf: 260 }); return 0.6; } },
+  shellIn: { pri: 3, ref: 2, g: 0.5, fn(o, t) { this.nz(o, t, { n: 'p', ft: 'bandpass', f: 800, q: 1.2, a: 0.01, d: 0.03, g: 0.18 }); this.scrape(o, t + 0.015, { f: 1500, f1: 2300, d: 0.04, g: 0.18 }); this.mech(o, t + 0.05, { tr: 0.6, f: 3000, f2: 4400, d: 0.05, rg: 0.5, body: 0.25 }); return 0.12; } },
+  rifleLoad: { pri: 3, ref: 2, g: 0.5, fn(o, t) { // bolt up/back, rounds pressed in, bolt forward/down
+    this.mech(o, t, { tr: 0.5, f: 2900, d: 0.05, rg: 0.45 }); this.scrape(o, t + 0.05, { f: 2600, f1: 3600, d: 0.1, g: 0.3 }); this.mech(o, t + 0.17, { tr: 0.6, f: 3800, d: 0.06, rg: 0.5 });
+    for (let i = 0; i < 4; i++) { const tt = t + 0.55 + i * 0.33; this.nz(o, tt, { n: 'p', ft: 'bandpass', f: 900, q: 1.3, d: 0.025, g: 0.12 }); this.mech(o, tt + 0.03, { tr: 0.45, f: 3400 + i * 120, d: 0.04, rg: 0.4 }); }
+    this.scrape(o, t + 1.95, { f: 3500, f1: 2500, d: 0.09, g: 0.28 }); this.mech(o, t + 2.05, { tr: 0.7, f: 3300, d: 0.07, rg: 0.55, body: 0.3 }); this.mech(o, t + 2.17, { tr: 0.8, f: 2500, f2: 4300, d: 0.09, rg: 0.6, body: 0.45, bf: 200 }); return 2.3; } },
   casing: { pri: 1, ref: 1.5, g: 0.3, fn(o, t, p) { if (p.type === 1) { this.nz(o, t, { ft: 'bandpass', f: 900, q: 2, d: 0.03, g: 0.3 }); this.tn(o, t, { f: 480, d: 0.03, g: 0.12 }); return 0.06; }
     const b = rr(3600, 4600) * (p.type === 2 ? 0.8 : 1), gg = 0.16 / (1 + (p.n || 0)); for (const [m, k] of [[1, 1], [1.47, 0.6], [2.09, 0.4]]) this.tn(o, t, { f: b * m, d: rr(0.06, 0.14), g: gg * k }); return 0.18; } },
   whoosh: { pri: 3, ref: 2, g: 0.35, fn(o, t, p) { const [f0, f1, d] = p.w === 'bat' ? [260, 900, 0.34] : p.w === 'machete' ? [900, 2800, 0.2] : [500, 1500, 0.26]; this.nz(o, t, { n: 'p', ft: 'bandpass', f: f0, f1, q: 1.6, a: d * 0.55, d: d * 0.45, g: 0.5 }); return d; } },
-  thud: { pri: 4, ref: 3, g: 0.5, fn(o, t, p) { const h = p.heavy || 1; this.tn(o, t, { f: 110 / Math.sqrt(h), f1: 45, d: 0.1, g: 0.8 * h }); this.nz(o, t, { ft: 'lowpass', f: 500, d: 0.09, g: 0.55 * h }); this.nz(o, t + 0.01, { ft: 'bandpass', f: p.cut ? 2400 : 1300, q: 3, d: p.cut ? 0.09 : 0.06, g: p.cut ? 0.35 : 0.25 }); return 0.15; } },
+  thud: { pri: 4, ref: 3, g: 0.5, fn(o, t, p) { const h = p.heavy || 1; this.tn(o, t, { f: 110 / Math.sqrt(h), f1: 45, d: 0.1, g: 0.8 * h }); this.nz(o, t, { ft: 'lowpass', f: 500, d: 0.09, g: 0.55 * h }); this.nz(o, t + 0.01, { ft: 'bandpass', f: p.cut ? 2400 : 1300, q: 1.5, d: p.cut ? 0.08 : 0.05, g: p.cut ? 0.2 : 0.12 }); return 0.15; } },
   clang: { pri: 4, ref: 4, g: 0.4, fn(o, t) { const f0 = rr(480, 620); [1, 2.76, 5.4, 8.93].forEach((m, i) => this.tn(o, t, { f: f0 * m, d: rr(0.25, 0.6) / (1 + i * 0.4), g: 0.22 / (i + 1) })); this.nz(o, t, { ft: 'highpass', f: 3000, d: 0.012, g: 0.4 }); return 0.6; } },
   step: { pri: 1, ref: 2, g: 0.32, fn(o, t, p) {
     const g = p.run ? 1 : 0.6, s = p.s;
@@ -301,9 +301,10 @@ export const RECIPES = {
     return 0.25; } },
   groan: { pri: 2, ref: 3, g: 0.3, fn(o, t, p) { const pi = p.pitch || 1, v = pick([[600, 1000, 2500], [500, 850, 2400], [700, 1150, 2600], [420, 900, 2300]]).map((f) => f * (0.85 + pi * 0.15));
     return this.voc(o, t, { f: rr(70, 100) * pi, f1: rr(55, 75) * pi, a: rr(0.1, 0.3), d: rr(0.7, 1.6), form: v, g: 0.45, breath: rr(0.4, 0.9), gurgle: Math.random() < 0.5 ? rr(0.4, 1) : 0, vib: 4 }); } },
-  shriek: { pri: 5, ref: 6, g: 0.35, fn(o, t, p) { const pi = p.pitch || 1; return this.voc(o, t, { f: rr(330, 420) * pi, f1: rr(230, 280) * pi, a: 0.04, d: rr(0.6, 0.9), form: [950, 1900, 3100].map((f) => f * pi), q: [5, 6, 8], g: 0.5, breath: 1.2, vib: 25, dist: 3 }); } },
-  growl: { pri: 4, ref: 3, g: 0.35, fn(o, t, p) { const pi = p.pitch || 1; return this.voc(o, t, { f: rr(55, 70) * pi, f1: 45 * pi, a: 0.03, d: 0.42, form: [450, 800, 2200], g: 0.5, breath: 0.7, gurgle: 1, lp: 1800, dist: 2.5 }); } },
-  fall: { pri: 3, ref: 3, g: 0.45, fn(o, t) { this.tn(o, t, { f: 72, f1: 38, d: 0.2, g: 0.8 }); this.nz(o, t, { ft: 'lowpass', f: 420, d: 0.2, g: 0.5 }); this.tn(o, t + 0.17, { f: 60, f1: 40, d: 0.12, g: 0.35 }); this.nz(o, t + 0.17, { ft: 'lowpass', f: 380, d: 0.1, g: 0.25 }); return 0.4; } },
+  shriek: { pri: 5, ref: 6, g: 0.35, fn(o, t, p) { const pi = p.pitch || 1; return this.voc(o, t, { f: rr(330, 420) * pi, f1: rr(230, 280) * pi, a: 0.04, d: rr(0.6, 0.9), form: [950, 1900, 3100].map((f) => f * pi), q: [5, 6, 8], g: 0.5, breath: 1.2, vib: 25, dist: 1.4 }); } },
+  growl: { pri: 4, ref: 3, g: 0.35, fn(o, t, p) { const pi = p.pitch || 1; return this.voc(o, t, { f: rr(55, 70) * pi, f1: 45 * pi, a: 0.03, d: 0.42, form: [450, 800, 2200], g: 0.5, breath: 0.7, gurgle: 1, lp: 1800, dist: 1.5 }); } },
+  fall: { pri: 3, ref: 3, g: 0.8, fn(o, t) { this.nz(o, t, { n: 'b', ft: 'lowpass', f: 150, a: 0.004, d: 0.12, g: 1.0 }); this.tn(o, t, { f: 85, f1: 55, a: 0.004, d: 0.11, g: 0.45 }); this.nz(o, t + 0.01, { n: 'p', ft: 'bandpass', f: 1100, q: 0.8, a: 0.02, d: 0.09, g: 0.07 }); return 0.25; } },
+  exhale: { pri: 2, ref: 3, g: 0.3, fn(o, t, p) { const pi = p.pitch || 1; return this.voc(o, t, { f: rr(70, 85) * pi, f1: 50 * pi, a: 0.08, d: rr(0.45, 0.7), form: [500, 900, 2300], g: 0.3, breath: 1.3, gurgle: 0.45, lp: 1500 }); } },
   hurt: { pri: 4, ref: 2, g: 0.35, fn(o, t) { this.voc(o, t, { f: rr(130, 160), f1: 100, a: 0.02, d: 0.25, form: [700, 1200, 2600], g: 0.35, breath: 0.6 }); this.tn(o, t, { f: 90, f1: 50, d: 0.08, g: 0.4 }); return 0.3; } },
   door: { pri: 2, ref: 3, g: 0.3, fn(o, t) { // stick-slip creak: a train of tiny clicks whose rate wanders, through a resonant band
     const c = this.ctx, d = rr(0.5, 0.9), bp = c.createBiquadFilter(), g = c.createGain(); bp.type = 'bandpass'; bp.frequency.value = rr(900, 1500); bp.Q.value = 9; bp.connect(g); g.connect(o); g.gain.value = 0.9;
