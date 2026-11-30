@@ -87,6 +87,14 @@ canvas#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: blo
 #pips { display: none; transform: translate(-50%,-100%); gap: calc(var(--u)*2); }
 #pips i { width: calc(var(--u)*3); height: calc(var(--u)*8); background: #efe8d8; display: block; box-shadow: 0 0 calc(var(--u)*3) #000; }
 #pips i.e { opacity: .25; }
+#wpn .am { position: absolute; right: calc(100% + var(--u)*8); bottom: calc(var(--u)*30); font-size: calc(var(--u)*46); letter-spacing: calc(var(--u)*1); white-space: nowrap; line-height: 1; }
+#wpn .am small { font-size: 50%; opacity: .7; }
+#reload { left: 50%; bottom: calc(var(--u)*196); transform: translateX(-50%); font-size: calc(var(--u)*22); color: #ffd58a; letter-spacing: calc(var(--u)*3); background: rgba(12,11,10,.7); padding: calc(var(--u)*4) calc(var(--u)*14) calc(var(--u)*1); display: none; white-space: nowrap; }
+.slot .ic { transition: opacity .2s; }
+.row.sm { height: calc(var(--u)*50); margin-bottom: calc(var(--u)*6); }
+#inv .colR { max-height: calc(var(--u)*596); overflow-y: auto; scrollbar-width: thin; }
+#pips i.s { width: calc(var(--u)*4); background: #e0574a; }
+#help input { pointer-events: auto; vertical-align: middle; width: calc(var(--u)*170); accent-color: #d6352b; }
 #toast { left: 50%; bottom: calc(var(--u)*170); transform: translateX(-50%); font-size: calc(var(--u)*20); background: rgba(12,11,10,.8); padding: calc(var(--u)*5) calc(var(--u)*14) calc(var(--u)*3); opacity: 0; transition: opacity .3s; white-space: nowrap; }
 #help { left: 50%; top: 50%; transform: translate(-50%,-50%); background: rgba(10,10,9,.9); padding: calc(var(--u)*26) calc(var(--u)*34); font: 500 calc(var(--u)*17) "Oswald", sans-serif; line-height: 1.75; display: none; border: calc(var(--u)*2) solid rgba(120,112,100,.5); min-width: calc(var(--u)*430); }
 #help h1 { font: 400 calc(var(--u)*40) "Bebas Neue", sans-serif; margin: 0 0 calc(var(--u)*10); color: var(--red); letter-spacing: calc(var(--u)*3); }
@@ -118,6 +126,7 @@ canvas#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: blo
   <div id="stats"></div>
   <div id="tags"></div>
   <div id="lowbat">LOW BATTERY</div>
+  <div id="reload"></div>
   <div id="drive">0 km/h &nbsp;&nbsp; fuel 40 L</div>
   <div id="hot"></div>
   <div id="wpn"></div>
@@ -129,11 +138,15 @@ canvas#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: blo
   <div id="fade"></div>
   <div id="toast"></div>
   <div id="help"><h1>DEAD SUMMER</h1>
-    <div><kbd>W A S D</kbd>move</div><div><kbd>SHIFT</kbd>run</div><div><kbd>MOUSE</kbd>aim / face</div><div><kbd>LEFT CLICK</kbd>swing crowbar / shoot</div>
-    <div><kbd>1 – 5</kbd>hotbar (1 headlamp, 4 pistol)</div><div><kbd>L</kbd>headlamp on / off</div><div><kbd>B</kbd>swap in fresh AA batteries</div><div><kbd>F</kbd>interact / search / take</div><div><kbd>I</kbd>equipment</div><div><kbd>E</kbd>enter / exit pickup</div><div><kbd>V</kbd>look at the sky</div>
-    <div><kbd>[ &nbsp; ] &nbsp; T</kbd>time −1h / +1h / +3h (debug)</div><div><kbd>R</kbd>toggle rain (debug)</div><div><kbd>Q</kbd>low quality on / off (if it lags)</div><div><kbd>F1</kbd>close</div><div class="cr">MODELS (CC BY 4.0, optimized, animations retargeted): “Cool Man” by ardhanaputra · “Zombie Walk Test” by oscar_creativo · “Zombie” by pxltiger · “Zombie Hazmat” by LxNazarov · “Realistic Zombie Hitman” by jungle_jim · “Animated Injured Zombie Crawling Loop” by LasquetiSpice — sketchfab.com. Motion clips: Quaternius (CC0). Full list: <a href="./CREDITS.md" target="_blank" style="color:inherit;pointer-events:auto">CREDITS.md</a></div></div>
+    <div style="columns:2;column-gap:calc(var(--u)*40);width:calc(var(--u)*900)">
+    <div><kbd>W A S D</kbd>move</div><div><kbd>SHIFT</kbd>run</div><div><kbd>MOUSE</kbd>aim / face</div><div><kbd>LEFT CLICK</kbd>swing / shoot</div><div><kbd>R</kbd>reload</div>
+    <div><kbd>1</kbd>headlamp</div><div><kbd>2</kbd>melee (again: next melee)</div><div><kbd>3 &nbsp; 4 &nbsp; 5</kbd>pistol · shotgun · rifle</div><div><kbd>6 &nbsp; 7</kbd>bandage · eat</div><div><kbd>8 / B</kbd>swap in fresh AA batteries</div>
+    <div><kbd>L</kbd>headlamp on / off</div><div><kbd>F</kbd>interact / search / take</div><div><kbd>I</kbd>equipment</div><div><kbd>E</kbd>enter / exit pickup</div><div><kbd>V</kbd>look at the sky</div>
+    <div><kbd>M</kbd>mute sound</div><div><kbd>VOLUME</kbd><input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></div>
+    <div><kbd>[ &nbsp; ] &nbsp; T</kbd>time −1h / +1h / +3h (debug)</div><div><kbd>F9</kbd>toggle rain (debug)</div><div><kbd>Q</kbd>low quality on / off (if it lags)</div><div><kbd>F1</kbd>close</div></div>
+    <div class="cr" style="max-width:calc(var(--u)*900)">Gunshots are loud: zombies hear the pistol ~25 m, the shotgun ~30 m and the rifle ~40 m away and come running. Melee is quiet. All sound is synthesized live in the browser.</div><div class="cr">MODELS (CC BY 4.0, optimized, animations retargeted): “Cool Man” by ardhanaputra · “Zombie Walk Test” by oscar_creativo · “Zombie” by pxltiger · “Zombie Hazmat” by LxNazarov · “Realistic Zombie Hitman” by jungle_jim · “Animated Injured Zombie Crawling Loop” by LasquetiSpice — sketchfab.com. Motion clips: Quaternius (CC0). Full list: <a href="./CREDITS.md" target="_blank" style="color:inherit;pointer-events:auto">CREDITS.md</a></div></div>
 </div>
-<div id="start"><canvas id="logo"></canvas><div class="go">CLICK TO START</div><div class="ctl">WASD MOVE · SHIFT RUN · MOUSE AIM · CLICK ATTACK · F SEARCH · L HEADLAMP · B BATTERIES · I GEAR · E DRIVE · Q LOW QUALITY · F1 HELP</div><div class="by"><a href="./CREDITS.md" target="_blank" onclick="event.stopPropagation()">MODEL CREDITS (CC BY 4.0)</a></div></div>
+<div id="start"><canvas id="logo"></canvas><div class="go">CLICK TO START</div><div class="ctl">WASD MOVE · SHIFT RUN · MOUSE AIM · CLICK ATTACK · R RELOAD · 1–8 HOTBAR · F SEARCH · L HEADLAMP · B BATTERIES · I GEAR · E DRIVE · Q LOW QUALITY · M MUTE · F1 HELP</div><div class="by"><a href="./CREDITS.md" target="_blank" onclick="event.stopPropagation()">MODEL CREDITS (CC BY 4.0)</a></div></div>
 <div id="load">DEAD SUMMER — LOADING…</div>
 <script type="module" src="./js/main.js"></script>
 </body>

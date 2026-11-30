@@ -167,7 +167,7 @@ export function makeHuman() {
   return h;
 }
 // hero-only fixed kit: bandana, knee pads, holster, headlamp, hand weapons
-export function dressHero(h) {
+export function dressHero(h, addKit) {
   const dark = mk(0x1c2530), pad = mk(0x25272a, 0.6), leather = mk(0x3a2a1c, 0.7);
   const nk = frame(h, 'Neck', bp(h, 'Neck').add(new THREE.Vector3(0, 0.035, 0)));
   pt(nk, G.cyl, dark, 0, 0, 0.008, 0.066, 0.06, 0.072); pt(nk, G.box, dark, 0, -0.055, 0.065, 0.085, 0.085, 0.018, 0.35, 0, Math.PI / 4);
@@ -186,6 +186,7 @@ export function dressHero(h) {
   const fit = (state, t, obj, dir) => { pose(h, state, t); const qh = h.handR.getWorldQuaternion(Q()).invert(); obj.quaternion.copy(qh.clone().multiply(Q().setFromUnitVectors(AZ, dir.normalize())));
     const w = bp(h, 'FistR'), e = bp(h, 'LowerArmR'); obj.position.copy(w.sub(e).normalize().multiplyScalar(0.085).applyQuaternion(qh)); };
   fit('idle', 0.01, cb, new THREE.Vector3(0.05, 0.35, 0.95)); fit('aim', 0.1, gun, new THREE.Vector3(0, 0, 1));
+  h.weap = { crowbar: cb, pistol: gun }; addKit?.(h, fit);
   h.state = null; h.act?.stop(); h.sys = null; h.root.updateMatrixWorld(true);
 }
 export function animateHuman(h, dt, speed, mode) {
@@ -195,7 +196,7 @@ export function animateHuman(h, dt, speed, mode) {
   if (h.dead) { if (!h._dead) { h._dead = true; play(h, 'death', { once: true, clamp: true }); } }
   else {
     if (h._dead) { h._dead = false; h.busy = 0; h.state = null; }
-    if (sw > 0 && !h._sw) play(h, 'swing', { once: true, ts: 2.3, fade: 0.07 });
+    if (sw > 0 && !h._sw) play(h, 'swing', { once: true, ts: h.swingTs ?? 2.3, fade: 0.07 });
     else if (h.fire) play(h, 'shoot', { once: true, ts: 1.6, fade: 0.04 });
     else if (h.hitF && h.busy <= 0) play(h, 'hit', { once: true, ts: 1.4, fade: 0.06 });
     h._sw = sw > 0; h.fire = false; h.hitF = false; h.busy -= dt;
@@ -206,11 +207,18 @@ export function animateHuman(h, dt, speed, mode) {
     }
   }
   if (HARD && moving && h.act) h.act.time = (h.phase % 1) * h.act.getClip().duration;
-  for (const n of ['Abdomen', 'Torso']) { const b = h.bones[n], u = b.userData; if (u.out && b.quaternion.equals(u.out)) b.quaternion.copy(u.anim); }
+  for (const n of ARMS) { const b = h.bones[n], u = b.userData; if (u.out && b.quaternion.equals(u.out)) b.quaternion.copy(u.anim); }
   tick(h, dt);
   // upper body aims independently of the legs
-  for (const n of ['Abdomen', 'Torso']) { const b = h.bones[n], u = b.userData; (u.anim ??= Q()).copy(b.quaternion); if (h.twist && !h.dead) rotW(h, n, AY, h.twist * 0.48); (u.out ??= Q()).copy(b.quaternion); }
+  for (const n of ARMS) { const u = h.bones[n].userData; (u.anim ??= Q()).copy(h.bones[n].quaternion); }
+  for (const n of ['Abdomen', 'Torso']) { if (h.twist && !h.dead) rotW(h, n, AY, h.twist * 0.48); }
+  // two-handed long guns: support arm up to the fore-end; reload: weapon dips, support hand comes in
+  if (!h.dead && !(h.swing > 0) && (h.twoHand || h.reloadK > 0)) { const k = h.reloadK || 0, w = h.twoHand ? 1 : 0;
+    rotW(h, 'UpperArmL', AX, -0.95 * w - 0.5 * k); rotW(h, 'UpperArmL', AY, -0.55 * w - 0.3 * k); rotW(h, 'LowerArmL', AY, -0.5 * w - 0.4 * k);
+    if (k > 0) { rotW(h, 'UpperArmR', AX, 0.55 * k); rotW(h, 'LowerArmR', AY, 0.45 * k); } }
+  for (const n of ARMS) { const u = h.bones[n].userData; (u.out ??= Q()).copy(h.bones[n].quaternion); }
 }
+const ARMS = ['Abdomen', 'Torso', 'UpperArmL', 'LowerArmL', 'UpperArmR', 'LowerArmR'];
 function animateZombie(h, dt, speed) {
   if (h.rag) return;
   const cr = h.def.crawler;
@@ -264,17 +272,22 @@ export class Zombie {
     if (type === 'z6') _c.multiplyScalar(0.42); if (type === 'z1') _c.multiplyScalar(0.9);
     for (const m of h.meshes) m.material.color.multiply(_c);
     this.p = h.root.position; this.p.set(x, floorY(floor), z); this.home = new THREE.Vector3(x, 0, z);
-    this.hp = this.maxHp = this.crawler ? 60 : 100; this.state = this.crawler ? 'lie' : 'wander'; this.tgt = new THREE.Vector3(x, 0, z); this.wait = rnd() * 4; this.face = rnd() * 6.28; h.root.rotation.y = this.face; this.atkCd = 0; this.dead = 0; this.knock = new THREE.Vector3(); this.rnd = rnd; this.speed = 0; this.alert = 0; this.react = 0; this.lose = 0; this.seeT = rnd() * 0.25; this.seen = false; ALL.push(this);
+    this.hp = this.maxHp = this.crawler ? 60 : 100; this.state = this.crawler ? 'lie' : 'wander'; this.tgt = new THREE.Vector3(x, 0, z); this.wait = rnd() * 4; this.face = rnd() * 6.28; h.root.rotation.y = this.face; this.atkCd = 0; this.dead = 0; this.knock = new THREE.Vector3(); this.rnd = rnd; this.speed = 0; this.alert = 0; this.react = 0; this.lose = 0; this.seeT = rnd() * 0.25; this.seen = false; this.heardT = 0; this.voice = (this.crawler ? 0.72 : 0.82) + Math.random() * 0.4; this.gT = 2 + Math.random() * 8; ALL.push(this);
     const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.07), new THREE.MeshBasicMaterial({ color: 0xd02a1e, depthTest: false, transparent: true, toneMapped: false })); bar.position.y = this.crawler ? 0.9 : 2.15; bar.visible = false; bar.renderOrder = 10; this.bar = bar; h.root.add(bar);
     scene.add(h.root);
   }
   alarm() { // caught by the light: snap toward it, groan, wake the ones nearby
-    this.react = 0.4; this.state = 'chase'; events.push('groan');
+    this.react = 0.4; this.state = 'chase'; events.push(['shriek', this.p.x, this.p.y + 1.5, this.p.z, this.voice]);
     for (const o of ALL) { if (o === this || o.dead || o.floor !== this.floor || o.alert > 0) continue; const ex = o.p.x - this.p.x, ez = o.p.z - this.p.z; if (ex * ex + ez * ez < 36) { o.alert = 3.5; o.react = 0.5 + this.rnd() * 0.35; o.state = 'chase'; } }
+  }
+  // a loud noise (gunshot) at x,z: everyone in range on this floor turns and sprints toward it; returns true if this one newly woke up
+  hear(x, z, r, floor) {
+    if (this.dead || floor !== this.floor) return false; const dx = x - this.p.x, dz = z - this.p.z; if (dx * dx + dz * dz > r * r) return false;
+    const fresh = this.state !== 'chase'; this.state = 'chase'; this.alert = Math.max(this.alert, 4.5); this.heardT = 10; if (fresh) this.react = 0.15 + this.rnd() * 0.45; return fresh;
   }
   hit(dmg, dir, kb = 4.5) {
     if (this.dead) return; this.hp -= dmg; this.knock.copy(dir).multiplyScalar(this.crawler ? kb * 0.3 : kb); this.hitT = 2.5; this.spin = (this.rnd() - 0.5) * 2.4; this.state = 'chase'; this.h.hitF = true;
-    if (this.hp <= 0) { this.dead = 0.001; this.bar.visible = false; this.h.dead = true; this.deadT = 0;
+    if (this.hp <= 0) { this.dead = 0.001; this.bar.visible = false; this.h.dead = true; this.deadT = 0; events.push(['fall', this.p.x, this.p.y + 0.3, this.p.z, 1, 0.45]);
       if (RAG.active < 6) { const g = startRagdoll(this.h, this.knock, this.rnd); if (g) { this.h.rag = g; this.h.act?.stop(); this.h.sys = null; this.h.state = null; this.h.blend = 0; } } }
   }
   update(dt, player, camQuat, frozen) {
@@ -288,7 +301,7 @@ export class Zombie {
       return;
     }
     if (frozen) { animateHuman(h, 0, this.speed, 'zombie'); return; }
-    const dx = player.p.x - this.p.x, dz = player.p.z - this.p.z, same = player.floor === this.floor, dist = same ? Math.hypot(dx, dz) : 1e3;
+    const dx = player.p.x - this.p.x, dz = player.p.z - this.p.z, same = player.floor === this.floor, dist = same ? Math.hypot(dx, dz) : 1e3; this.heardT -= dt;
     const sense = this.crawler ? 6.5 : 7 + (player.gear?.noise ?? 0) * 0.8 + (player.driving ? 8 : 0);
     this.seeT -= dt; if (this.seeT <= 0) { this.seeT = 0.15 + this.rnd() * 0.1; this.seen = same && !player.dead && !!player.lit && seesBeam(this, player, dist, dx, dz); }
     if (this.seen) { if (this.alert <= 0) this.alarm(); this.alert = 3.5; } else this.alert -= dt;
@@ -302,11 +315,12 @@ export class Zombie {
       else if (this.wait < 0) { this.face = Math.atan2(tx, tz); this.speed = 0.55; }
       else this.speed = 0;
     } else {
-      if (!hot && dist > 9) this.lose += dt; else this.lose = 0; // light off / out of sight: they lose you after a few seconds
-      if (dist > 36 || player.dead || this.lose > 3) { this.lose = 0; this.state = this.crawler ? 'lie' : 'wander'; this.home.x = this.p.x; this.home.z = this.p.z; this.tgt.copy(this.home).setY(0); }
+      if (!hot && dist > 9 && this.heardT <= 0) this.lose += dt; else this.lose = 0; // light off / out of sight: they lose you after a few seconds
+      if (this.heardT > 0 && dist > 9) this.alert = Math.max(this.alert, 0.5); // still running at the gunshot
+      if (dist > (this.heardT > 0 ? 60 : 36) || player.dead || this.lose > 3) { this.lose = 0; this.state = this.crawler ? 'lie' : 'wander'; this.home.x = this.p.x; this.home.z = this.p.z; this.tgt.copy(this.home).setY(0); }
       this.face = Math.atan2(dx, dz); this.speed = this.react > 0 ? 0 : dist > (this.crawler ? 1.25 : 1.05) ? (this.crawler ? (hot ? 1.3 : 0.75) : (hot ? 3.7 : 1.75)) : 0;
       this.atkCd -= dt;
-      if (dist < 1.4 && this.atkCd <= 0 && !player.driving) { this.atkCd = 1.2; h.attack = true; player.hurt(this.crawler ? 6 : 9); }
+      if (dist < 1.4 && this.atkCd <= 0 && !player.driving) { this.atkCd = 1.2; h.attack = true; player.hurt(this.crawler ? 6 : 9); events.push(['growl', this.p.x, this.p.y + 1.4, this.p.z, this.voice]); }
     }
     h.reach += ((this.state === 'chase' ? 1 : 0.15) - h.reach) * Math.min(1, dt * 4);
     let d = this.face - h.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); h.root.rotation.y += d * Math.min(1, dt * (this.crawler ? 2.5 : this.react > 0 ? 11 : 5));

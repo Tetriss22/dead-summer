@@ -55,6 +55,8 @@ export const ITEMS = {
   cargo: { slot: 'LEGS', name: 'TAN CARGO PANTS + KNEE PADS', armor: 1, weight: 0.6, noise: 0 },
   boots: { slot: 'FEET', name: 'WORN BROWN BOOTS', armor: 1, weight: 1.1, noise: 0 },
   crowbar: { slot: 'WEAPON', name: 'CROWBAR', armor: 0, weight: 1.8, noise: 0 },
+  bat: { slot: 'WEAPON', name: 'BASEBALL BAT', armor: 0, weight: 1.0, noise: 0 },
+  machete: { slot: 'WEAPON', name: 'MACHETE', armor: 0, weight: 0.7, noise: 0 },
 };
 export const DEFAULTS = { HEAD: 'cap', FACE: 'noface', BODY: 'tee', VEST: 'carrier', BACK: 'pack', LEGS: 'cargo', FEET: 'boots', WEAPON: 'crowbar' };
 

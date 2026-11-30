@@ -1,6 +1,7 @@
 // HUD: minimap, clock, stat bars, hotbar, weapon + weight, world-anchored prompts
 import { world } from './props.js';
 import { ITEMS, SLOTS, DEFAULTS } from './gear.js';
+import { WEAPONS, AMMO, FIREARMS } from './weapons.js';
 
 const $ = (id) => document.getElementById(id);
 const IC = {
@@ -20,16 +21,25 @@ const IC = {
   can: '<svg viewBox="0 0 52 52"><defs><linearGradient id="cn" x1="0" x2="1"><stop offset="0" stop-color="#6e6a62"/><stop offset=".35" stop-color="#d9d4c8"/><stop offset="1" stop-color="#5a564e"/></linearGradient></defs><rect x="13" y="9" width="26" height="36" rx="3" fill="url(#cn)" stroke="#1c1a17" stroke-width="1.500"/><rect x="13" y="17" width="26" height="19" fill="#a0522d"/><rect x="13" y="17" width="26" height="4" fill="#d9b24a"/><path d="M18 26h16M18 30h11" stroke="#f1e2c0" stroke-width="2"/><ellipse cx="26" cy="10" rx="13" ry="3.200" fill="#bdb8ac" stroke="#1c1a17" stroke-width="1.200"/><path d="M13 13.500h26M13 41h26" stroke="#3a3731" stroke-width="1"/></svg>',
   aa: '<svg viewBox="0 0 52 52"><g transform="rotate(-18 26 26)"><rect x="10" y="12" width="13" height="30" rx="2.5" fill="#e2b81e" stroke="#15120a" stroke-width="1.5"/><rect x="10" y="12" width="13" height="9" fill="#22201c"/><rect x="14" y="8.500" width="5" height="4" fill="#b9b4a8" stroke="#15120a" stroke-width="1.2"/><rect x="28" y="12" width="13" height="30" rx="2.5" fill="#e2b81e" stroke="#15120a" stroke-width="1.5"/><rect x="28" y="12" width="13" height="9" fill="#22201c"/><rect x="32" y="8.500" width="5" height="4" fill="#b9b4a8" stroke="#15120a" stroke-width="1.2"/><path d="M14 31h5M16.500 28.500v5M32 31h5" stroke="#15120a" stroke-width="1.6"/></g></svg>',
   pistol: '<svg viewBox="0 0 52 52"><path d="M7 15h36v3h2v6H30c-1.500 0-2.500 1-2.500 2.500V29h-6l-2 14c-.200 1.200-1 2-2.200 2H11c-1.300 0-2-1-1.800-2.200L12 25H9c-1.200 0-2-.8-2-2z" fill="#3b3d42" stroke="#0c0c0d" stroke-width="1.500"/><path d="M9 17.500h32" stroke="#6a6d73" stroke-width="1.500"/><path d="M22 25h5v3c0 2-1.500 3.500-3.500 3.500H21z" fill="none" stroke="#0c0c0d" stroke-width="1.500"/><path d="M13 30l-1.500 12M16 30l-1.500 12" stroke="#25262a" stroke-width="1.200"/></svg>',
+  bat: '<svg viewBox="0 0 52 52"><g transform="rotate(-45 26 26)"><path d="M4 23.5h13l26-3.2c3.2 0 5 2.5 5 5.7s-1.8 5.7-5 5.7L17 28.5H4z" fill="#c89a5c" stroke="#1a120a" stroke-width="1.5"/><path d="M19 25h24" stroke="#e8c48a" stroke-width="1.2"/><rect x="3" y="22.6" width="11" height="6.8" rx="1" fill="#1c1c1e"/><rect x="1.2" y="21.2" width="2.6" height="9.6" rx="1" fill="#1c1c1e"/></g></svg>',
+  machete: '<svg viewBox="0 0 52 52"><g transform="rotate(-40 26 26)"><path d="M17 21.5h24c4.5 0 8 2 9 5-2.2 2.3-5.5 3.5-9.5 3.5H17z" fill="#c8ccd0" stroke="#15171a" stroke-width="1.5"/><path d="M19 23h22" stroke="#f4f6f8" stroke-width="1.1"/><rect x="3" y="22.5" width="13.5" height="7" rx="2" fill="#2a1d14" stroke="#0c0a08" stroke-width="1.2"/><rect x="15.5" y="19.5" width="2.6" height="13" fill="#2a1d14"/></g></svg>',
+  shotgun: '<svg viewBox="0 0 52 52"><g transform="rotate(-32 26 26)"><path d="M1.5 26.5L15 22.6v7.6L3.5 34z" fill="#7a4a2a" stroke="#120a06" stroke-width="1.3"/><rect x="15" y="21.6" width="10" height="7.2" fill="#2a2b2e" stroke="#0c0c0d" stroke-width="1.2"/><rect x="25" y="21.8" width="25.5" height="2.8" fill="#2a2b2e" stroke="#0c0c0d" stroke-width="1"/><rect x="25" y="25" width="19" height="2.3" fill="#2a2b2e"/><rect x="28.5" y="24.2" width="10.5" height="4.6" rx="1.2" fill="#7a4a2a" stroke="#120a06" stroke-width="1"/><path d="M17.5 28.8l-1.6 4.4h3.2l1.2-4.4" fill="#2a2b2e"/></g></svg>',
+  rifle: '<svg viewBox="0 0 52 52"><g transform="rotate(-32 26 26)"><path d="M0.5 27.5L13.5 24v6.6L2.5 34z" fill="#8a5432" stroke="#120a06" stroke-width="1.3"/><path d="M13.5 24.2h23l-1.6 3.8H13.5z" fill="#8a5432" stroke="#120a06" stroke-width="1"/><rect x="14" y="22.6" width="10" height="3.6" fill="#2a2b2e"/><rect x="24" y="23.2" width="27" height="1.9" fill="#2a2b2e" stroke="#0c0c0d" stroke-width=".6"/><rect x="14.5" y="17.6" width="14" height="3.4" rx="1.6" fill="#2a2b2e" stroke="#0c0c0d" stroke-width="1"/><path d="M18 21v1.8M25 21v1.8" stroke="#2a2b2e" stroke-width="1.6"/><circle cx="26" cy="26.6" r="1.2" fill="#2a2b2e"/></g></svg>',
+  ammo: '<svg viewBox="0 0 52 52"><g fill="#d8a840" stroke="#2a1d08" stroke-width="1.2"><path d="M11 44V22c0-6 3-10 4.5-11 1.5 1 4.5 5 4.5 11v22z"/><path d="M22 44V22c0-6 3-10 4.5-11 1.5 1 4.5 5 4.5 11v22z"/><path d="M33 44V22c0-6 3-10 4.5-11 1.5 1 4.5 5 4.5 11v22z"/></g><path d="M11 38h9M22 38h9M33 38h9" stroke="#8a6420" stroke-width="2"/></svg>',
 };
+const BIG = (svg) => svg.replace('viewBox="0 0 52 52"', 'viewBox="-6 -4 64 60"');
+// hotbar: 1 headlamp · 2 melee · 3 pistol · 4 shotgun · 5 rifle · 6 bandage · 7 food · 8 batteries
+export const HOT = ['torch', 'melee', 'pistol', 'shotgun', 'rifle', 'bandage', 'can', 'aa'];
 
 export class Hud {
   constructor() {
     $('stats').innerHTML = ['health', 'stamina', 'hunger', 'thirst', 'sleep'].map((k, i) => `<div class="st">${IC[k]}<div class="bar ${i === 0 ? 'r' : ''}"><i id="b_${k}"></i></div></div>`).join('');
     $('tags').innerHTML = '<div class="tag"><b></b><span id="bit">BITTEN 21 H</span></div><div class="tag c"><b></b><span id="cold">COLD</span></div>';
-    const items = [['torch', ''], ['bandage', '2'], ['can', '3'], ['pistol', ''], ['aa', '']];
-    $('hot').innerHTML = items.map(([k, q], i) => `<div class="slot" id="s${i}"><span class="n">${i + 1}</span>${k ? IC[k] : ''}<span class="q" id="q${i}">${q}</span></div>`).join('');
+    $('hot').innerHTML = HOT.map((k, i) => `<div class="slot" id="s${i}"><span class="n">${i + 1}</span><div class="ic" id="ic${i}">${k === 'melee' ? IC.crowbar : IC[k]}</div><span class="q" id="q${i}"></span></div>`).join('');
     $('s0').insertAdjacentHTML('beforeend', '<div class="bat"><i id="batb"></i></div><span class="bp" id="batp"></span>');
-    $('wpn').innerHTML = `<div id="wic">${IC.crowbar}</div><div class="dur"><i id="dur" style="width:46%"></i></div><div class="lb" id="wlb">CROWBAR</div>`;
+    $('s1').insertAdjacentHTML('beforeend', '<div class="bat"><i id="mdur"></i></div>');
+    $('wpn').innerHTML = `<div class="am" id="wam"></div><div id="wic">${IC.crowbar}</div><div class="dur"><i id="dur" style="width:46%"></i></div><div class="lb" id="wlb">CROWBAR</div>`;
+    this.k = {};
     $('wgt').innerHTML = `${IC.pack}<div class="lb" id="wtl">WEIGHT 22 / 28 KG</div><div class="ar" id="arm">ARMOR 0</div>`;
     this.mm = $('mm').firstElementChild.getContext('2d'); this.slot = -1; this.clockKey = ''; this.toastT = 0;
     // dotted teal pattern
@@ -42,13 +52,20 @@ export class Hud {
     for (const k of ['health', 'stamina', 'hunger', 'thirst', 'sleep']) $('b_' + k).style.width = Math.max(0, Math.min(100, p.stats[k])) + '%';
     const hh = Math.floor(e.time), mm = Math.floor((e.time - hh) * 60), key = hh + ':' + mm + ':' + e.day + (e.night > 0.5);
     if (key !== this.clockKey) { this.clockKey = key; $('clock').innerHTML = `${e.night > 0.5 ? IC.moon : IC.sun}<span class="t">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span><span class="d">DAY ${e.day}</span>`; }
-    if (p.slot !== this.slot) {
-      this.slot = p.slot; for (let i = 0; i < 5; i++) $('s' + i).classList.toggle('on', i === p.slot);
-      const pist = p.slot === 3; $('wic').innerHTML = pist ? IC.pistol.replace('viewBox="0 0 52 52"', 'viewBox="-6 -4 64 60"') : p.slot === 0 ? IC.torchBig : IC.crowbar; $('wlb').textContent = pist ? 'PISTOL' : p.slot === 0 ? 'TORCH' : 'CROWBAR'; $('wlb').textContent = pist ? 'PISTOL' : p.slot === 0 ? 'HEADLAMP' : 'CROWBAR';
+    const w = p.weapon, W = WEAPONS[w], fire = !W.melee, wk = p.slot + w;
+    if (wk !== this.slot) {
+      this.slot = wk; for (let i = 0; i < 8; i++) $('s' + i).classList.toggle('on', i === p.slot);
+      $('wic').innerHTML = p.slot === 0 ? IC.torchBig : w === 'crowbar' ? IC.crowbar : BIG(IC[w]); $('wlb').textContent = p.slot === 0 ? 'HEADLAMP' : W.name; $('ic1').innerHTML = IC[p.melee];
     }
-    $('dur').style.width = (p.slot === 3 ? p.ammo / 7 * 100 : p.slot === 0 ? p.battery : p.durability) + '%'; $('dur').style.background = p.slot === 0 && p.battery >= 20 ? 'var(--teal)' : '';
+    $('dur').style.width = (fire ? p.mag[w] / W.mag * 100 : p.slot === 0 ? p.battery : p.dur[p.melee]) + '%'; $('dur').style.background = p.slot === 0 && p.battery >= 20 ? 'var(--teal)' : fire ? '#e9e4d6' : '';
+    { const am = fire ? `${p.mag[w]}<small> / ${p.res[W.ammo]}</small>` : ''; if (this.k.am !== am) { this.k.am = am; $('wam').innerHTML = am; } }
+    for (let i = 2; i <= 4; i++) { const g = FIREARMS[i - 2], own = p.guns.includes(g), q = own ? `${p.mag[g]}/${p.res[WEAPONS[g].ammo]}` : ''; if (this.k['q' + i] !== q) { this.k['q' + i] = q; $('q' + i).textContent = q; $('ic' + i).style.opacity = own ? 1 : 0.18; } }
+    { const q5 = p.bandages ? '×' + p.bandages : '', q6 = p.food ? '×' + p.food : ''; if (this.k.q5 !== q5) { this.k.q5 = q5; $('q5').textContent = q5; $('ic5').style.opacity = p.bandages ? 1 : 0.18; } if (this.k.q6 !== q6) { this.k.q6 = q6; $('q6').textContent = q6; $('ic6').style.opacity = p.food ? 1 : 0.18; } }
+    $('mdur').style.width = p.dur[p.melee] + '%';
+    { const rl = $('reload'); let t = ''; if (fire && !p.driving) { if (p.reloadT > 0) t = 'RELOADING…'; else if (p.mag[w] === 0) t = p.res[W.ammo] > 0 ? 'EMPTY — PRESS R TO RELOAD' : 'NO ' + AMMO[W.ammo].name + ' AMMO'; }
+      if (this.k.rl !== t) { this.k.rl = t; rl.textContent = t; rl.style.display = t ? 'block' : 'none'; } }
     const bt = Math.ceil(p.battery), low = p.battery < 20; $('batb').style.width = bt + '%'; $('batb').style.background = low ? 'var(--red)' : ''; $('batp').textContent = bt + '%'; $('batp').style.color = low ? 'var(--red)' : '';
-    $('q4').textContent = p.batteries ? '×' + p.batteries : ''; $('s4').firstElementChild.nextElementSibling.style.opacity = p.batteries ? 1 : 0.18;
+    $('q7').textContent = p.batteries ? '×' + p.batteries : ''; $('ic7').style.opacity = p.batteries ? 1 : 0.18;
     const lb = $('lowbat'); lb.style.display = low && p.torchOn && !p.driving ? 'block' : 'none'; if (low) lb.textContent = p.battery <= 0 ? 'BATTERY DEAD' + (p.batteries ? ' — B TO SWAP' : '') : 'LOW BATTERY' + (p.batteries ? ' — B TO SWAP' : '');
     const gs = p.gear; $('wtl').textContent = `WEIGHT ${gs.weight} / ${gs.cap} KG`; $('arm').textContent = `ARMOR ${gs.armor} · NOISE ${gs.noise > 0 ? '+' : ''}${gs.noise}`;
     const dr = $('drive'); dr.style.display = p.driving ? 'block' : 'none'; if (p.driving) dr.innerHTML = `${Math.round(Math.abs(g.car.v) * 3.6)} km/h &nbsp;&nbsp;&nbsp; fuel ${Math.round(g.car.fuel)} L`;
@@ -80,12 +97,14 @@ export class Hud {
     c.fillStyle = '#111'; c.beginPath(); c.moveTo(0, -11); c.lineTo(8, 9); c.lineTo(0, 4.500); c.lineTo(-8, 9); c.closePath(); c.fill();
     c.fillStyle = '#d6352b'; c.beginPath(); c.moveTo(0, -8); c.lineTo(5.500, 6.500); c.lineTo(0, 3); c.lineTo(-5.500, 6.500); c.closePath(); c.fill();
   }
-  inventory(open, gear, owned, gs, bat = 0) {
+  inventory(open, gear, owned, gs, bat = 0, p = null) {
     $('inv').style.display = open ? 'block' : 'none'; if (!open) return;
     const st = (it) => `ARMOR ${it.armor} · ${it.weight} KG · NOISE ${it.noise > 0 ? '+' : ''}${it.noise}`;
     $('invL').innerHTML = SLOTS.map((s) => { const it = ITEMS[gear[s]]; return `<div class="row ${gear[s] !== DEFAULTS[s] ? 'mod' : ''}" data-un="${s}"><div class="sl">${s}</div><div class="nm">${it.name}<div class="sx">${it.name === '—' ? 'EMPTY' : st(it)}</div></div></div>`; }).join('');
     const bag = owned.filter((id) => !Object.values(gear).includes(id));
-    $('invR').innerHTML = `<h3>BACKPACK · LOOTED GEAR</h3>` + (bag.length ? bag.map((id) => `<div class="row" data-eq="${id}"><div class="sl">${ITEMS[id].slot}</div><div class="nm">${ITEMS[id].name}<div class="sx">${st(ITEMS[id])}</div></div></div>`).join('') : '<div class="row" style="opacity:.5;cursor:default"><div class="nm" style="font-size:calc(var(--u)*15)">NOTHING SPARE — LOOT WITH F</div></div>')
+    const gun = (g) => `<div class="row sm ${p.weapon === g ? 'mod' : ''}" data-gun="${g}"><div class="sl">FIREARM</div><div class="nm">${WEAPONS[g].name}<div class="sx">${p.mag[g]} / ${WEAPONS[g].mag} LOADED · ${AMMO[WEAPONS[g].ammo].name} · HOTKEY ${WEAPONS[g].slot + 1}</div></div></div>`;
+    $('invR').innerHTML = (p ? `<h3>WEAPONS · AMMO</h3>` + p.guns.map(gun).join('') + `<div class="row sm" style="cursor:default"><div class="sl">AMMO</div><div class="nm" style="font-size:calc(var(--u)*17)">${['9mm', '12ga', '308'].map((a) => `${AMMO[a].name} <b style="color:var(--teal);font-weight:400">×${p.res[a]}</b>`).join(' &nbsp; ')}<div class="sx">FIND MORE IN CARS · DESKS · SHELVES</div></div></div>` : '')
+      + `<h3>BACKPACK · LOOTED GEAR</h3>` + (bag.length ? bag.map((id) => `<div class="row" data-eq="${id}"><div class="sl">${ITEMS[id].slot}</div><div class="nm">${ITEMS[id].name}<div class="sx">${st(ITEMS[id])}</div></div></div>`).join('') : '<div class="row" style="opacity:.5;cursor:default"><div class="nm" style="font-size:calc(var(--u)*15)">NOTHING SPARE — LOOT WITH F</div></div>')
       + `<div class="row" style="cursor:default;${bat ? '' : 'opacity:.45'}"><div class="sl">ITEM</div><div class="nm">AA BATTERIES ×${bat}<div class="sx">0.1 KG EACH · B TO SWAP INTO THE HEADLAMP</div></div></div>`
       + `<div class="tot"><div>ARMOR<b>${gs.armor}</b></div><div>WEIGHT<b>${gs.weight}<span style="font-size:55%;opacity:.6"> / ${gs.cap}</span></b></div><div>NOISE<b>${gs.noise > 0 ? '+' : ''}${gs.noise}</b></div></div>`;
   }
@@ -96,5 +115,5 @@ export class Hud {
   }
   prompt(pos, cam, label, key = 'F', hold = false) { const el = $('prompt'); if (label && el.dataset.l !== label) { el.innerHTML = `${hold ? '<span>HOLD</span>' : ''}<b>${key}</b><em>${label}</em>`; el.dataset.l = label; } this.anchor(el, pos, cam, !!label); }
   zbar(pos, cam, frac, show) { const el = $('zbar'), k = Math.max(0, Math.ceil(frac * 8)); if (el.dataset.k !== '' + k) { el.dataset.k = k; el.innerHTML = Array.from({ length: 8 }, (_, i) => `<i class="${i < k ? '' : 'e'}"></i>`).join(''); } this.anchor(el, pos, cam, show); }
-  pips(pos, cam, ammo, show) { const el = $('pips'); const k = ammo + ''; if (el.dataset.k !== k) { el.dataset.k = k; el.innerHTML = Array.from({ length: 7 }, (_, i) => `<i class="${i < ammo ? '' : 'e'}"></i>`).join(''); } this.anchor(el, pos, cam, show); }
+  pips(pos, cam, ammo, show, n = 7, shell = false) { const el = $('pips'); const k = ammo + ':' + n + shell; if (el.dataset.k !== k) { el.dataset.k = k; el.innerHTML = Array.from({ length: n }, (_, i) => `<i class="${i < ammo ? '' : 'e'}${shell ? ' s' : ''}"></i>`).join(''); } this.anchor(el, pos, cam, show); }
 }
