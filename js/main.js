@@ -202,7 +202,7 @@ async function start() {
   // ---------------- loop state
   const camT = new THREE.Vector3().copy(player.p), aim = new THREE.Vector3(1, 0, 0), aimPt = new THREE.Vector3(), ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.0);
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(); let near = null, frozen = false, forceCut = null, frames = 0, last = performance.now(), walkPose = 0, dbgMove = null, manual = false, started = false;
-  const g = { player, env, zombies, camYaw: YAW, car }; let camD = DIST, zoomD = null, camO = {}, closeO = null, ugWant = false, ugK = 0, surfHid = false;
+  const g = { player, env, zombies, camYaw: YAW, car }; let camD = DIST, zoomD = null, camO = {}, closeO = null, pvSpin = 0.7, ugWant = false, ugK = 0, surfHid = false;
 
   function updatePlayer(dt) {
     const s = player.stats;
@@ -448,10 +448,10 @@ async function start() {
     near = null; let nd = 1e9; if (!player.driving) for (const it of world.interact) { if ((it.floor ?? 0) !== player.floor || (it.bat && it.cool > 0)) continue; const d = Math.hypot(it.x - player.p.x, it.z - player.p.z); if (d < it.r && d < nd) { nd = d; near = it; } }
     camera.updateMatrixWorld();
     { const nc = player.floor === 0 && (player.driving || Math.hypot(car.x - player.p.x, car.z - player.p.z) < 3.4);
-      if (near) hud.prompt(tmp.set(near.x, player.p.y + (near.y ?? 2.3), near.z), camera, near.label); else if (nc) hud.prompt(tmp.set(car.x, 2.3, car.z), camera, player.driving ? 'GET OUT' : 'DRIVE', 'E', true); else hud.prompt(tmp, camera, null);
+      if (invOpen) hud.prompt(tmp, camera, null); else if (near) hud.prompt(tmp.set(near.x, player.p.y + (near.y ?? 2.3), near.z), camera, near.label); else if (nc) hud.prompt(tmp.set(car.x, 2.3, car.z), camera, player.driving ? 'GET OUT' : 'DRIVE', 'E', true); else hud.prompt(tmp, camera, null);
       const tz = G.tz; hud.zbar(tz ? tmp2.set(tz.p.x, tz.p.y + (tz.crawler ? 0.5 : 1.25), tz.p.z) : tmp2, camera, tz ? tz.hp / tz.maxHp : 0, !!tz); }
     { const PW = WEAPONS[player.weapon]; hud.pips(tmp2.copy(player.p).setY(player.p.y + 2.25), camera, player.mag[player.weapon] ?? 0, !PW.melee && !player.driving && !invOpen, PW.mag || 7, player.weapon === 'shotgun'); }
-    if (invOpen) { pv.h.root.rotation.y += dt * 0.7; animateHuman(pv.h, dt, 0, 'player'); pv.r.render(pv.s, pv.c); }
+    if (invOpen) { pv.h.root.rotation.y += dt * pvSpin; animateHuman(pv.h, dt, 0, 'player'); pv.r.render(pv.s, pv.c); }
     hud.update(dt, g);
     tmp.copy(player.p).setY(player.p.y + 1).project(camera); tilt.uniforms.uFocus.value = tmp.y * 0.5 + 0.5; tilt.uniforms.uAmt.value = (1 - skyLook) * (closeO ? 0.3 : 1);
     finish.uniforms.uTime.value = wetU.uTime.value; finish.uniforms.uDay.value = env.dayF; finish.uniforms.uRain.value = env.rain;
@@ -473,7 +473,7 @@ async function start() {
     ready: false, frames: 0, env, player, zombies, world, scene, camera, renderer,
     setTime: (h) => env.setTime(h), setRain: (v) => env.setRain(v), teleport: (x, z, f = 0) => { if (forcedAim) { player.aimA = player.facing = Math.atan2(forcedAim.x - x, forcedAim.z - z); player.aimV = 0; } setUnder(f === 2); ugWant = f === 2; player.floor = f; player.y = floorY(f); player.p.set(x, player.y, z); vel.set(0, 0, 0); camT.copy(player.p); }, under: (on) => setUnder(on),
     aimAt: (x, z) => { forcedAim = new THREE.Vector3(x, 1, z); }, torch: (on) => { player.torchOn = !!on; }, slot: (i) => { player.slot = i; },
-    zoom: (d) => { zoomD = d; }, closeCam: (o) => { closeO = o || null; }, cam: (o = {}) => { camO = o; if (o.dist) zoomD = o.dist; },
+    zoom: (d) => { zoomD = d; }, spinSpeed: (v) => { pvSpin = v; }, equip: (slot, id) => setGear(slot, id), closeCam: (o) => { closeO = o || null; }, cam: (o = {}) => { camO = o; if (o.dist) zoomD = o.dist; },
     label: (t) => { let el = document.getElementById('tlabel'); if (!el) { el = document.createElement('div'); el.id = 'tlabel'; el.style.cssText = 'position:absolute;left:calc(var(--u)*232);top:calc(var(--u)*50);font-size:calc(var(--u)*30);letter-spacing:calc(var(--u)*3);border-left:calc(var(--u)*5) solid var(--red);padding:calc(var(--u)*3) 0 0 calc(var(--u)*12);line-height:1;white-space:nowrap'; document.getElementById('hud').appendChild(el); } el.textContent = t || ''; el.style.display = t ? 'block' : 'none'; }, swing: () => { mouseDown = true; },
     loot, inv: (o) => toggleInv(o), car, drive: (on) => { if (!!on !== player.driving) { if (on) player.p.set(car.x + 2, 0, car.z + 2); enterExit(); } }, spinPreview: (a) => { pv.h.root.rotation.y = a; },
     freeze: (f = true) => { frozen = f; }, cut: (o) => { forceCut = o; }, walkPose: (p, sp = 3.1) => { walkPose = p ? [p, sp] : 0; },
