@@ -202,7 +202,7 @@ async function start() {
   // ---------------- loop state
   const camT = new THREE.Vector3().copy(player.p), aim = new THREE.Vector3(1, 0, 0), aimPt = new THREE.Vector3(), ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.0);
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(); let near = null, frozen = false, forceCut = null, frames = 0, last = performance.now(), walkPose = 0, dbgMove = null, manual = false, started = false;
-  const g = { player, env, zombies, camYaw: YAW, car }; let camD = DIST, zoomD = null, camO = {}, ugWant = false, ugK = 0, surfHid = false;
+  const g = { player, env, zombies, camYaw: YAW, car }; let camD = DIST, zoomD = null, camO = {}, closeO = null, ugWant = false, ugK = 0, surfHid = false;
 
   function updatePlayer(dt) {
     const s = player.stats;
@@ -434,6 +434,11 @@ async function start() {
     { const cy = camO.yaw ?? YAW, cp = camO.pitch ?? PITCH; camT.x += camO.ox ?? 0; camT.z += camO.oz ?? 0; camera.position.set(camT.x - Math.sin(cy) * Math.cos(cp) * camD, camT.y + Math.sin(cp) * camD, camT.z + Math.cos(cy) * Math.cos(cp) * camD); }
     let shx = 0, shy = 0, shz = 0; if (shake > 0.003) { shx = (Math.random() - 0.5) * shake * 1.6; shy = (Math.random() - 0.5) * shake * 1.1; shz = (Math.random() - 0.5) * shake * 1.6; camera.position.x += shx; camera.position.y += shy; camera.position.z += shz; } shake *= Math.exp(-dt * 10);
     tmp.copy(camT).setY(camT.y + 1); tmp.x += shx; tmp.y += shy; tmp.z += shz; if (skyLook > 0.001) { tmp2.copy(camera.position).addScaledVector(env.night > 0.5 ? env.moonDir : env.sunDir, 60); tmp2.y -= 5; tmp.lerp(tmp2, skyLook); } camera.lookAt(tmp);
+    // trailer-only close camera (debug hook): low 3/4 orbit around the hero, relative to his body yaw (yaw = PI: from behind)
+    if (closeO) { const c = closeO, a = player.body + (c.yaw ?? Math.PI * 0.8), pp = c.pitch ?? 0.32, dd = c.dist ?? 3.6; tmp.set(player.p.x, player.p.y + (c.h ?? 1.25), player.p.z);
+      camera.position.set(tmp.x + Math.sin(a) * Math.cos(pp) * dd + shx * 0.2, tmp.y + Math.sin(pp) * dd + shy * 0.2, tmp.z + Math.cos(a) * Math.cos(pp) * dd + shz * 0.2); camera.lookAt(tmp);
+      if (camera.near !== 0.1 || camera.fov !== (c.fov ?? 38)) { camera.near = 0.1; camera.fov = c.fov ?? 38; camera.updateProjectionMatrix(); } }
+    else if (camera.near !== 6) { camera.near = 6; camera.fov = 24; camera.updateProjectionMatrix(); }
     env.update(dt, camT, camera.position);
     if (world.flicker) for (const l of world.flicker) { const n = Math.sin(wetU.uTime.value * 31 + l.position.x) * Math.sin(wetU.uTime.value * 7.3 + l.position.z); l.intensity *= n > 0.25 ? 0.12 : 1; }
     lightPool.update(player.p);
@@ -446,7 +451,7 @@ async function start() {
     { const PW = WEAPONS[player.weapon]; hud.pips(tmp2.copy(player.p).setY(player.p.y + 2.25), camera, player.mag[player.weapon] ?? 0, !PW.melee && !player.driving && !invOpen, PW.mag || 7, player.weapon === 'shotgun'); }
     if (invOpen) { pv.h.root.rotation.y += dt * 0.7; animateHuman(pv.h, dt, 0, 'player'); pv.r.render(pv.s, pv.c); }
     hud.update(dt, g);
-    tmp.copy(player.p).setY(player.p.y + 1).project(camera); tilt.uniforms.uFocus.value = tmp.y * 0.5 + 0.5; tilt.uniforms.uAmt.value = 1 - skyLook;
+    tmp.copy(player.p).setY(player.p.y + 1).project(camera); tilt.uniforms.uFocus.value = tmp.y * 0.5 + 0.5; tilt.uniforms.uAmt.value = (1 - skyLook) * (closeO ? 0.3 : 1);
     finish.uniforms.uTime.value = wetU.uTime.value; finish.uniforms.uDay.value = env.dayF; finish.uniforms.uRain.value = env.rain;
     bloom.strength = 0.4 + 0.12 * env.night;
     env.dir.shadow.autoUpdate = false; if ((frames & 1) === 0 || dt === 0) env.dir.shadow.needsUpdate = true;
@@ -466,7 +471,7 @@ async function start() {
     ready: false, frames: 0, env, player, zombies, world, scene, camera, renderer,
     setTime: (h) => env.setTime(h), setRain: (v) => env.setRain(v), teleport: (x, z, f = 0) => { if (forcedAim) { player.aimA = player.facing = Math.atan2(forcedAim.x - x, forcedAim.z - z); player.aimV = 0; } setUnder(f === 2); ugWant = f === 2; player.floor = f; player.y = floorY(f); player.p.set(x, player.y, z); vel.set(0, 0, 0); camT.copy(player.p); }, under: (on) => setUnder(on),
     aimAt: (x, z) => { forcedAim = new THREE.Vector3(x, 1, z); }, torch: (on) => { player.torchOn = !!on; }, slot: (i) => { player.slot = i; },
-    zoom: (d) => { zoomD = d; }, cam: (o = {}) => { camO = o; if (o.dist) zoomD = o.dist; },
+    zoom: (d) => { zoomD = d; }, closeCam: (o) => { closeO = o || null; }, cam: (o = {}) => { camO = o; if (o.dist) zoomD = o.dist; },
     label: (t) => { let el = document.getElementById('tlabel'); if (!el) { el = document.createElement('div'); el.id = 'tlabel'; el.style.cssText = 'position:absolute;left:calc(var(--u)*232);top:calc(var(--u)*50);font-size:calc(var(--u)*30);letter-spacing:calc(var(--u)*3);border-left:calc(var(--u)*5) solid var(--red);padding:calc(var(--u)*3) 0 0 calc(var(--u)*12);line-height:1;white-space:nowrap'; document.getElementById('hud').appendChild(el); } el.textContent = t || ''; el.style.display = t ? 'block' : 'none'; }, swing: () => { mouseDown = true; },
     loot, inv: (o) => toggleInv(o), car, drive: (on) => { if (!!on !== player.driving) { if (on) player.p.set(car.x + 2, 0, car.z + 2); enterExit(); } }, spinPreview: (a) => { pv.h.root.rotation.y = a; },
     freeze: (f = true) => { frozen = f; }, cut: (o) => { forceCut = o; }, walkPose: (p, sp = 3.1) => { walkPose = p ? [p, sp] : 0; },

@@ -7,7 +7,7 @@ const H = Math.PI / 2;
 // build(g, h): g = slot group (head-local for HEAD/FACE, torso-local for BODY/VEST/BACK)
 export const ITEMS = {
   cap: { slot: 'HEAD', name: 'RED BASEBALL CAP', armor: 0, weight: 0.1, noise: 0, hair: true, build(g) {
-    const r = mk(0xc23a2a, 0.8), d = mk(0x8f2a1f, 0.8), s = new THREE.Group(); s.scale.set(1.32, 1.62, 1.4); s.position.set(0, -0.026, 0.012); g.add(s); g = s;
+    const r = mk(0xc23a2a, 0.8), d = mk(0x8f2a1f, 0.8), s = new THREE.Group(); s.scale.set(1.13, 1.38, 1.2); s.position.set(0, -0.018, 0.01); g.add(s); g = s;
     pt(g, G.dome, r, 0, 0.025, -0.008, 0.112, 0.088, 0.128); pt(g, G.box, d, 0, 0.03, 0.15, 0.165, 0.016, 0.13, 0.12); pt(g, G.sph, d, 0, 0.112, -0.008, 0.016, 0.01, 0.016); } },
   helmet: { slot: 'HEAD', name: 'MOTORCYCLE HELMET', armor: 7, weight: 1.4, noise: 0, drop: -1.72, build(g) {
     const s = mk(0x18181c, 0.22, 0.4);
@@ -40,10 +40,10 @@ export const ITEMS = {
     for (const s of [-1, 1]) pt(g, G.sph, k, s * 0.3, 0.54, 0, 0.1, 0.07, 0.12);
     pt(g, G.box, w, 0, 0.45, 0.158, 0.26, 0.06, 0.01); pt(g, G.box, w, 0, 0.45, -0.158, 0.3, 0.07, 0.01); for (const x of [-0.13, 0, 0.13]) pt(g, G.box, mk(0x22252a), x, 0.25, 0.17, 0.1, 0.14, 0.05); } },
   pack: { slot: 'BACK', name: 'GREEN BACKPACK', armor: 0, weight: 1.5, noise: 0, cap: 28, build(g, h) {
-    const gr = mk(0x2f4a34, 0.9), dk = mk(0x243828, 0.9);
+    const gr = mk(0x36573c, 0.9), dk = mk(0x26402b, 0.9), s0 = new THREE.Group(); s0.scale.setScalar(1.14); s0.position.set(0, -0.035, 0.03); g.add(s0); g = s0;
     pt(g, G.box, gr, 0, 0.33, -0.25, 0.34, 0.44, 0.2); pt(g, G.box, dk, 0, 0.2, -0.365, 0.26, 0.2, 0.06); pt(g, G.box, dk, 0, 0.54, -0.25, 0.35, 0.06, 0.22);
     pt(g, G.cyl, mk(0x5a6a7c, 0.9), 0, 0.64, -0.25, 0.075, 0.42, 0.075, 0, 0, H); for (const x of [-0.13, 0.13]) pt(g, G.box, mk(0x1a1a1a), x, 0.64, -0.25, 0.03, 0.16, 0.16);
-    pt(g, G.box, mk(0xf2e63a, 0.4, 0, 0.9), 0, 0.4, -0.353, 0.24, 0.035, 0.008);
+    pt(g, G.box, mk(0xffd21a, 0.35, 0, 0.75, 0xffc800), 0, 0.4, -0.356, 0.3, 0.05, 0.012); pt(g, G.box, mk(0xffd21a, 0.35, 0, 0.75, 0xffc800), 0, 0.2, -0.396, 0.2, 0.03, 0.01);
     for (const s of [-1, 1]) pt(g, G.box, dk, s * 0.12, 0.42, 0.0, 0.05, 0.3, 0.28);
     h.backBar = pt(g, G.cyl, mk(0xb5281e, 0.45, 0.5), 0.19, 0.36, -0.27, 0.018, 0.78, 0.018, 0, 0, 0.25); h.backBar.visible = false; } },
   hiking: { slot: 'BACK', name: 'HIKING BACKPACK 60L', armor: 0, weight: 2.4, noise: 1, cap: 40, drop: -1.0, flat: true, build(g, h) {
