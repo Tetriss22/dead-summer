@@ -109,22 +109,55 @@ export class AudioEngine {
   }
   stopBedsForTest() { /* beds live for the page lifetime */ }
   // ------------------------------------------------------------------ car engine (built when you get in, torn down when you get out)
+  // V8 firing-pulse buffer: 6 engine cycles (2 revs = 8 firing pulses each) at a reference 1000 rpm, uneven cross-plane pattern + jitter.
+  // Played as a loop; playbackRate = rpm / 1000, so pulses stay pulses (no held tone) and rpm glides without zipper noise.
+  pulseBuf() {
+    if (this._pb) return this._pb; const c = this.ctx, sr = c.sampleRate, cyc = 0.12, n = Math.floor(sr * cyc * 6), b = c.createBuffer(1, n, sr), d = b.getChannelData(0);
+    const PAT = [1, 0.62, 0.88, 0.55, 0.95, 0.7, 0.82, 0.58]; let lp = 0;
+    for (let k = 0; k < 48; k++) { const t0 = (k * cyc / 8 + (Math.random() - 0.5) * 0.0016) * sr | 0, A = PAT[k % 8] * (0.85 + Math.random() * 0.3), len = sr * 0.012 | 0;
+      for (let i = 0; i < len && t0 + i < n; i++) { const tt = i / sr, press = Math.sin(Math.min(1, tt / 0.003) * Math.PI) * (tt < 0.003 ? 1 : 0), w = Math.random() * 2 - 1; lp += (w - lp) * 0.25;
+        d[t0 + i] += A * (0.9 * press + 0.55 * lp * Math.exp(-tt / 0.0035)); } }
+    return (this._pb = b);
+  }
   engineOn(on) {
     const c = this.ctx, t = c.currentTime;
     if (on && !this.eng) {
-      const out = c.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(0.13, t + 0.35, 0.2); out.connect(this.bus.sfx);
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = 2.2; lp.connect(out);
-      const sh = c.createWaveShaper(), cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cv[i] = Math.tanh(x * 2.6); } sh.curve = cv; sh.connect(lp);
-      const o1 = c.createOscillator(), o2 = c.createOscillator(), o3 = c.createOscillator(); o1.type = 'sawtooth'; o2.type = 'square'; o3.type = 'sawtooth';
-      const g1 = c.createGain(), g2 = c.createGain(), g3 = c.createGain(); g1.gain.value = 0.5; g2.gain.value = 0.35; g3.gain.value = 0.18; o1.connect(g1); o2.connect(g2); o3.connect(g3); g1.connect(sh); g2.connect(sh); g3.connect(sh);
-      const nIn = c.createBufferSource(); nIn.buffer = this.buf.p; nIn.loop = true; const nf = c.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 700; nf.Q.value = 0.7; const ng = c.createGain(); ng.gain.value = 0; nIn.connect(nf); nf.connect(ng); ng.connect(out);
-      const sk = c.createBufferSource(); sk.buffer = this.buf.w; sk.loop = true; const sf = c.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 1500; sf.Q.value = 4; const sg = c.createGain(); sg.gain.value = 0; sk.connect(sf); sf.connect(sg); sg.connect(this.bus.sfx);
-      for (const s of [o1, o2, o3, nIn, sk]) s.start(t + 0.3);
-      this.eng = { out, lp, o1, o2, o3, ng, sg, sf, rpm: 800, srcs: [o1, o2, o3, nIn, sk], sgOut: sg };
+      const out = c.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(0.5, t + 0.45, 0.25); out.connect(this.bus.sfx);
+      const src = c.createBufferSource(); src.buffer = this.pulseBuf(); src.loop = true; src.playbackRate.value = 0.3; src.playbackRate.setTargetAtTime(0.75, t + 0.3, 0.12);
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; lp.Q.value = 0.7; src.connect(lp);
+      const dry = c.createGain(); dry.gain.value = 0.55; lp.connect(dry); dry.connect(out);
+      for (const [f, q, g] of [[95, 3.5, 1.4], [225, 3, 0.7]]) { const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const bg = c.createGain(); bg.gain.value = g; src.connect(bp); bp.connect(bg); bg.connect(out); }
+      // load rasp: the pulse train pushed through a soft clipper and a band around 500-1200 Hz, faded in with throttle
+      const sh = c.createWaveShaper(), cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) cv[i] = Math.tanh((i / 512 - 1) * 3); sh.curve = cv;
+      const rb = c.createBiquadFilter(); rb.type = 'bandpass'; rb.frequency.value = 700; rb.Q.value = 0.8; const rasp = c.createGain(); rasp.gain.value = 0; src.connect(sh); sh.connect(rb); rb.connect(rasp); rasp.connect(out);
+      const nIn = c.createBufferSource(); nIn.buffer = this.buf.p; nIn.loop = true; const nf = c.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 450; nf.Q.value = 0.8; const ng = c.createGain(); ng.gain.value = 0; nIn.connect(nf); nf.connect(ng); ng.connect(out);
+      // tyres: road rumble (speed), wet spray (speed x wet), skid hiss (slip)
+      const mkN = (n, ft, f, q) => { const s2 = c.createBufferSource(); s2.buffer = this.buf[n]; s2.loop = true; const fl = c.createBiquadFilter(); fl.type = ft; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s2.connect(fl); fl.connect(g); g.connect(this.bus.sfx); s2.start(t, Math.random() * 2); return { s: s2, fl, g }; };
+      const rum = mkN('b', 'lowpass', 180, 0.7), spray = mkN('w', 'highpass', 1500, 0.5), skid = mkN('w', 'bandpass', 2500, 1.2);
+      { const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1500; skid.fl.disconnect(); skid.fl.connect(hp); hp.connect(skid.g); }
+      src.start(t + 0.3, Math.random() * 0.5); nIn.start(t + 0.3);
+      this.eng = { out, src, lp, rasp, ng, rum, spray, skid, rpm: 750, gear: 0, srcs: [src, nIn, rum.s, spray.s, skid.s], chirpT: 0, slipPrev: 0 };
       this.play('carDoor'); this.play('starter', undefined, undefined, undefined, { delay: 0.05 });
     } else if (!on && this.eng) {
-      const e = this.eng; this.eng = null; e.out.gain.setTargetAtTime(0, t, 0.12); e.sgOut.gain.setTargetAtTime(0, t, 0.05); for (const s of e.srcs) s.stop(t + 0.8); this.play('carDoor', undefined, undefined, undefined, { delay: 0.25 });
+      const e = this.eng; this.eng = null; e.out.gain.setTargetAtTime(0, t, 0.12); for (const x of [e.rum, e.spray, e.skid]) x.g.gain.setTargetAtTime(0, t, 0.05); e.src.playbackRate.setTargetAtTime(0.35, t, 0.3);
+      for (const x of e.srcs) x.stop(t + 0.9); this.play('carDoor', undefined, undefined, undefined, { delay: 0.25 });
     }
+  }
+  engineUpdate(dt, s, now) {
+    const e = this.eng, car = s.car, v = Math.abs(car.v), thr = Math.abs(car.thr), R = [520, 300, 190, 135];
+    // simple gearbox: up at 3500 rpm (lands ~2000), down below 1500
+    if (e.gear < 3 && v * R[e.gear] > 3500) e.gear++; else if (e.gear > 0 && v * R[e.gear] < 1500) e.gear--;
+    const target = Math.max(750 + (v < 2 ? thr * 900 : 0), v * R[e.gear] + thr * 120);
+    e.rpm += (target - e.rpm) * Math.min(1, dt * (target < e.rpm ? 9 : 5)); const load = thr * (0.6 + 0.4 * Math.min(1, e.rpm / 3500));
+    e.src.playbackRate.setTargetAtTime(e.rpm / 1000, now, 0.04);
+    e.lp.frequency.setTargetAtTime(300 + load * 450 + e.rpm * 0.05, now, 0.08); e.rasp.gain.setTargetAtTime(load * 0.22, now, 0.08); e.ng.gain.setTargetAtTime(0.02 + load * 0.07, now, 0.1);
+    e.out.gain.setTargetAtTime((0.22 + load * 0.2) * (0.8 + Math.min(1, e.rpm / 3500) * 0.3), now, 0.1);
+    const sp = Math.min(1, v / 18), wet = s.wet > 0.5 ? 1 : 0, slip = Math.min(1, Math.abs(car.slip) * v * 0.12);
+    e.rum.g.gain.setTargetAtTime(sp * 0.35, now, 0.1); e.rum.fl.frequency.setTargetAtTime(120 + sp * 200, now, 0.2);
+    e.spray.g.gain.setTargetAtTime(wet * sp * 0.06, now, 0.1); e.spray.fl.frequency.setTargetAtTime(1500 + sp * 1500, now, 0.2);
+    const sk = slip > 0.2 ? (slip - 0.2) * 1.25 : 0; e.skid.g.gain.setTargetAtTime(wet * sk * 0.16, now, 0.05); e.skid.fl.frequency.setTargetAtTime(2000 + sk * 2500 + Math.sin(now * 9) * 400, now, 0.05);
+    e.chirpT -= dt; if (!wet && sk > 0.15 && e.slipPrev <= 0.15 && e.chirpT <= 0) { e.chirpT = 0.6; this.play('chirp'); } e.slipPrev = sk;
+    if (wet && sk > 0.3 && Math.random() < dt * 6) this.play('splash');
   }
   // ------------------------------------------------------------------ per-frame update (cheap: params refreshed at ~15 Hz, one-shots scheduled by timers)
   // s: { x, y, z, fx, fz, night, rain, wet, space, ugK, chase, car: { v, thr, slip } | null, outdoors }
@@ -133,12 +166,7 @@ export class AudioEngine {
     if (lis.positionX) { lis.positionX.value = s.x; lis.positionY.value = s.y; lis.positionZ.value = s.z; lis.forwardX.value = s.fx; lis.forwardY.value = 0; lis.forwardZ.value = s.fz; lis.upX.value = 0; lis.upY.value = 1; lis.upZ.value = 0; }
     else { lis.setPosition(s.x, s.y, s.z); lis.setOrientation(s.fx, 0, s.fz, 0, 1, 0); }
     this.setSpace(s.space); this.duck = Math.max(0, this.duck - dt * 0.6); this.chase += ((s.chase || 0) - this.chase) * Math.min(1, dt * 0.8);
-    if (this.eng && s.car) { const e = this.eng, v = Math.abs(s.car.v), gears = [0, 5.5, 10.5, 15.5, 99]; let gi = 0; while (v > gears[gi + 1]) gi++;
-      const span = gears[gi + 1] - gears[gi], inG = Math.min(1, (v - gears[gi]) / Math.min(span, 6)), target = 820 + inG * 3000 * (gi === 0 ? 1 : 0.75) + (gi > 0 ? 900 : 0) + Math.abs(s.car.thr) * 450;
-      e.rpm += (target - e.rpm) * Math.min(1, dt * 6); const f = e.rpm / 60 * 2, wob = 1 + Math.sin(now * 7.3) * (e.rpm < 1000 ? 0.025 : 0.006);
-      e.o1.frequency.setTargetAtTime(f * wob, now, 0.03); e.o2.frequency.setTargetAtTime(f * 0.5 * wob, now, 0.03); e.o3.frequency.setTargetAtTime(f * 1.5 * wob, now, 0.03);
-      e.lp.frequency.setTargetAtTime(260 + e.rpm * 0.32 + Math.abs(s.car.thr) * 900, now, 0.05); e.out.gain.setTargetAtTime(0.085 + Math.abs(s.car.thr) * 0.06 + Math.min(1, v / 18) * 0.03, now, 0.15); e.ng.gain.setTargetAtTime(0.02 + Math.abs(s.car.thr) * 0.06 * (e.rpm / 3000), now, 0.08);
-      const slip = Math.min(1, Math.abs(s.car.slip) * v * (s.wet > 0.5 ? 0.16 : 0.09)); e.sg.gain.setTargetAtTime(slip > 0.25 ? (slip - 0.25) * (s.wet > 0.5 ? 0.22 : 0.15) : 0, now, 0.06); e.sf.frequency.setTargetAtTime(s.wet > 0.5 ? 1100 : 1900, now, 0.2); }
+    if (this.eng && s.car) this.engineUpdate(dt, s, now);
     if (!this.beds) return;
     this.acc += dt; if (this.acc < 0.066) return; const k = this.acc; this.acc = 0; const T = this.tim;
     const sub = s.space === 'sub', ins = s.space === 'in', out = !sub && !ins, rain = sub ? 0 : s.rain, nt = s.night;
@@ -185,23 +213,31 @@ export class AudioEngine {
 
 // ------------------------------------------------------------------ recipes: fn(out, t, params, distance) -> duration
 // pri: voice-steal priority, ref: panner reference distance (bigger = carries further), g: output gain
-const GUN = {
-  pistol: { crack: [2600, 0.012, 0.9], body: [1150, 0.09, 0.8], thump: [150, 46, 0.12, 0.9], tail: [900, 0.5, 0.3] },
-  shotgun: { crack: [1700, 0.022, 0.9], body: [700, 0.17, 1.0], thump: [96, 32, 0.24, 1.3], tail: [650, 0.9, 0.45] },
-  rifle: { crack: [3800, 0.007, 1.2], body: [1600, 0.07, 0.75], thump: [125, 38, 0.15, 0.95], tail: [1300, 1.4, 0.42] },
-};
 export const RECIPES = {
   gun: { pri: 6, ref: 9, g: 1.1, duck: 1, fn(o, t, p, dist) {
-    const w = GUN[p.w] || GUN.pistol, r = rr(0.94, 1.06), far = Math.min(1, dist / 40);
-    this.nz(o, t, { ft: 'highpass', f: w.crack[0] * r, d: w.crack[1], g: w.crack[2] * (1 - far * 0.6) });
-    if (p.w === 'rifle') this.nz(o, t + 0.0015, { ft: 'bandpass', f: 4500, q: 1.2, d: 0.012, g: 0.6 * (1 - far * 0.5) });
-    this.nz(o, t, { ft: 'bandpass', f: w.body[0] * r, q: 0.8, d: w.body[1] * rr(0.9, 1.1), g: w.body[2] });
-    this.tn(o, t, { f: w.thump[0] * r, f1: w.thump[1], d: w.thump[2], g: w.thump[3] });
-    this.nz(o, t + 0.01, { n: 'b', ft: 'lowpass', f: w.tail[0] * (1 - far * 0.5), a: 0.01, d: w.tail[1] * rr(0.9, 1.15) * (1 + far), g: w.tail[2] });
-    return 0.2 + w.tail[1] * (1 + far); } },
+    const r = rr(0.95, 1.05), far = Math.min(1, dist / 40), nf = 1 - far;
+    if (p.w === 'shotgun') { // wide, boomy: heavy low thump, dull blast with a softer attack, pellet crunch, long low rumble
+      this.tn(o, t, { f: 115 * r, f1: 42, a: 0.003, d: 0.38, g: 1.25 }); this.tn(o, t + 0.004, { f: 68 * r, f1: 32, a: 0.006, d: 0.55, g: 0.9 });
+      this.nz(o, t, { n: 'p', ft: 'lowpass', f: 2300 * (1 - far * 0.7), q: 0.6, a: 0.004, d: 0.2 * rr(0.9, 1.1), g: 1.0 * (0.4 + 0.6 * nf) });
+      for (let i = 0; i < 6; i++) this.nz(o, t + Math.random() * 0.005, { ft: 'highpass', f: rr(1200, 2600), d: 0.004, g: 0.28 * nf });
+      this.nz(o, t + 0.02, { n: 'b', ft: 'lowpass', f: 300, a: 0.04, d: 1.4 * (1 + far * 0.5), g: 0.55 });
+      return 1.6 + far * 0.7; }
+    if (p.w === 'rifle') { // sharp supersonic crack, little low end, delayed slap echo, long rolling tail
+      this.nz(o, t, { ft: 'bandpass', f: 3800 * r, q: 0.7, d: 0.005, g: 3.2 * (0.55 + 0.45 * nf) }); this.nz(o, t, { ft: 'highpass', f: 2200, d: 0.008, g: 1.8 * (0.6 + 0.4 * nf) });
+      this.nz(o, t + 0.001, { ft: 'bandpass', f: 1800, q: 1, d: 0.035, g: 0.8 * nf }); this.tn(o, t, { f: 150 * r, f1: 70, d: 0.06, g: 0.4 * nf });
+      const sl = rr(0.09, 0.14); this.nz(o, t + sl, { ft: 'bandpass', f: 900, q: 0.9, a: 0.004, d: 0.14, g: 0.7 }); this.nz(o, t + sl, { n: 'b', ft: 'lowpass', f: 650, a: 0.01, d: 0.3, g: 0.4 });
+      this.nz(o, t + sl + rr(0.2, 0.3), { n: 'b', ft: 'lowpass', f: 550, a: 0.05, d: 0.5, g: 0.22 }); this.nz(o, t + 0.03, { n: 'b', ft: 'lowpass', f: 700, a: 0.08, d: 1.9 * (1 + far * 0.4), g: 0.3 });
+      return 2.3 + far; }
+    // pistol: smaller, snappier, mid-heavy pop
+    this.nz(o, t, { ft: 'highpass', f: 2600 * r, d: 0.005, g: 1.0 * nf }); this.nz(o, t, { ft: 'bandpass', f: 1100 * r, q: 1.1, a: 0.001, d: 0.05, g: 2.0 });
+    this.tn(o, t, { f: 190 * r, f1: 85, d: 0.06, g: 0.9 }); this.nz(o, t + 0.01, { n: 'b', ft: 'lowpass', f: 1100 * (1 - far * 0.5), a: 0.01, d: 0.3 * (1 + far), g: 0.22 });
+    return 0.5 + far * 0.4; } },
   dry: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.nz(o, t, { ft: 'highpass', f: 3200, d: 0.01, g: 0.5 }); this.tn(o, t, { f: 2300, d: 0.025, g: 0.12 }); this.tn(o, t + 0.004, { f: 880, d: 0.02, g: 0.1 }); return 0.06; } },
-  pump: { pri: 4, ref: 3, g: 0.4, fn(o, t) { this.click(o, t, 1400, 0.5); this.nz(o, t + 0.02, { ft: 'bandpass', f: 900, q: 1.5, a: 0.02, d: 0.07, g: 0.22 }); this.click(o, t + 0.15, 1900, 0.6); this.tn(o, t + 0.15, { f: 300, f1: 180, d: 0.05, g: 0.25 }); return 0.25; } },
-  bolt: { pri: 4, ref: 3, g: 0.4, fn(o, t) { this.click(o, t, 1700, 0.45); this.nz(o, t + 0.08, { ft: 'bandpass', f: 1200, q: 1.2, a: 0.02, d: 0.06, g: 0.2 }); this.click(o, t + 0.2, 2200, 0.5); this.nz(o, t + 0.3, { ft: 'bandpass', f: 1400, q: 1.2, a: 0.015, d: 0.05, g: 0.2 }); this.click(o, t + 0.4, 1300, 0.6); return 0.5; } },
+  pump: { pri: 4, ref: 3, g: 0.45, fn(o, t) { // rack back ... push forward
+    this.click(o, t, 1300, 0.55); this.nz(o, t + 0.01, { ft: 'bandpass', f: 1800, f1: 1100, q: 1.4, a: 0.02, d: 0.09, g: 0.35 }); this.tn(o, t + 0.11, { f: 2700, d: 0.06, g: 0.08 }); this.click(o, t + 0.11, 1700, 0.6);
+    this.click(o, t + 0.24, 1500, 0.5); this.nz(o, t + 0.25, { ft: 'bandpass', f: 1100, f1: 1900, q: 1.4, a: 0.02, d: 0.08, g: 0.35 }); this.click(o, t + 0.35, 2100, 0.7); this.tn(o, t + 0.35, { f: 3300, d: 0.08, g: 0.08 }); this.tn(o, t + 0.35, { f: 320, f1: 200, d: 0.05, g: 0.25 }); return 0.5; } },
+  bolt: { pri: 4, ref: 3, g: 0.45, fn(o, t) { // lift, back, forward, down
+    [[0, 1500, 2900], [0.14, 2000, 3700], [0.36, 1800, 3400], [0.5, 1300, 2500]].forEach(([d, f, ring], i) => { this.click(o, t + d, f, 0.6); this.tn(o, t + d, { f: ring, d: 0.07, g: 0.09 }); if (i === 1 || i === 2) this.nz(o, t + d - 0.07, { ft: 'bandpass', f: 1400, q: 1.2, a: 0.03, d: 0.05, g: 0.18 }); }); return 0.6; } },
   magOut: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.click(o, t, 1250, 0.45); this.nz(o, t + 0.05, { ft: 'bandpass', f: 800, q: 1, a: 0.02, d: 0.08, g: 0.2 }); return 0.2; } },
   magIn: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.nz(o, t, { ft: 'bandpass', f: 600, q: 1.5, d: 0.05, g: 0.6 }); this.click(o, t + 0.01, 1500, 0.5); this.click(o, t + 0.32, 1700, 0.45); this.click(o, t + 0.42, 2100, 0.55); return 0.5; } },
   shellIn: { pri: 3, ref: 2, g: 0.35, fn(o, t) { this.click(o, t, 1100, 0.4); this.nz(o, t + 0.02, { ft: 'bandpass', f: 1500, q: 1, d: 0.05, g: 0.2 }); this.tn(o, t + 0.03, { f: 260, f1: 200, d: 0.04, g: 0.2 }); return 0.12; } },
@@ -238,9 +274,11 @@ export const RECIPES = {
   ammo: { pri: 3, ref: 1.5, g: 0.3, fn(o, t) { for (let i = 0; i < 4; i++) this.tn(o, t + i * rr(0.03, 0.06), { f: rr(3000, 4200), d: 0.05, g: 0.06 }); this.nz(o, t, { ft: 'bandpass', f: 1500, q: 1, d: 0.06, g: 0.15 }); return 0.3; } },
   zip: { pri: 2, ref: 1.5, g: 0.25, fn(o, t, p) { const n = 12; let tt = t; for (let i = 0; i < n; i++) { this.nz(o, tt, { ft: 'bandpass', f: 3000 + (p.close ? -i : i) * 60, q: 2, d: 0.012, g: 0.2 }); tt += 0.028 - i * 0.0012; } return tt - t + 0.05; } },
   buzz: { pri: 2, ref: 1.5, g: 0.25, fn(o, t) { this.tn(o, t, { w: 'sawtooth', f: 98, a: 0.01, d: 0.25, g: 0.07 }); this.tn(o, t, { w: 'square', f: 196.5, a: 0.01, d: 0.2, g: 0.025 }); return 0.3; } },
-  carDoor: { pri: 3, ref: 3, g: 0.4, fn(o, t) { this.tn(o, t, { f: 85, f1: 50, d: 0.12, g: 0.8 }); this.nz(o, t, { ft: 'lowpass', f: 700, d: 0.1, g: 0.6 }); this.nz(o, t + 0.01, { ft: 'bandpass', f: 2400, q: 3, d: 0.08, g: 0.15 }); return 0.2; } },
-  starter: { pri: 3, ref: 3, g: 0.25, fn(o, t) { for (let i = 0; i < 4; i++) this.tn(o, t + i * 0.09, { w: 'sawtooth', f: 150, f1: 210, d: 0.08, g: 0.15 }); return 0.4; } },
-  carHit: { pri: 5, ref: 4, g: 0.6, fn(o, t) { this.tn(o, t, { f: 90, f1: 40, d: 0.16, g: 1 }); this.nz(o, t, { ft: 'lowpass', f: 900, d: 0.14, g: 0.7 }); this.nz(o, t, { ft: 'bandpass', f: 2600, q: 2, d: 0.1, g: 0.25 }); return 0.25; } },
+  carDoor: { pri: 3, ref: 3, g: 0.5, fn(o, t) { this.tn(o, t, { f: 70, f1: 38, d: 0.14, g: 0.9 }); this.nz(o, t, { ft: 'lowpass', f: 350, d: 0.1, g: 0.6 }); this.nz(o, t, { ft: 'bandpass', f: 140, q: 6, d: 0.18, g: 0.9 }); this.nz(o, t, { ft: 'bandpass', f: 420, q: 5, d: 0.09, g: 0.35 }); this.click(o, t + 0.005, 1300, 0.25); this.nz(o, t + 0.03, { ft: 'bandpass', f: 2200, q: 3, d: 0.05, g: 0.06 }); return 0.25; } },
+  starter: { pri: 3, ref: 3, g: 0.3, fn(o, t) { for (let i = 0; i < 6; i++) { this.nz(o, t + i * 0.085, { ft: 'lowpass', f: 400, d: 0.06, g: 0.6 }); this.tn(o, t + i * 0.085, { f: 90, f1: 60, d: 0.05, g: 0.4 }); } return 0.55; } },
+  carHit: { pri: 5, ref: 4, g: 0.65, fn(o, t) { this.tn(o, t, { f: 80, f1: 35, d: 0.18, g: 1 }); this.nz(o, t, { ft: 'lowpass', f: 450, d: 0.14, g: 0.8 }); this.nz(o, t, { ft: 'bandpass', f: 120, q: 5, d: 0.22, g: 0.9 }); this.nz(o, t, { ft: 'bandpass', f: 380, q: 4, d: 0.12, g: 0.4 }); this.nz(o, t + 0.01, { ft: 'bandpass', f: 1600, q: 2, d: 0.06, g: 0.12 }); return 0.3; } },
+  chirp: { pri: 3, ref: 3, g: 0.25, fn(o, t) { this.nz(o, t, { ft: 'bandpass', f: 1700, f1: 1400, q: 7, a: 0.02, d: 0.14, g: 0.6 }); return 0.2; } },
+  splash: { pri: 1, ref: 3, g: 0.2, fn(o, t) { this.nz(o, t, { ft: 'bandpass', f: rr(700, 1400), q: 0.9, a: 0.01, d: rr(0.08, 0.18), g: 0.5 }); this.nz(o, t, { ft: 'highpass', f: 3000, a: 0.01, d: 0.12, g: 0.25 }); return 0.25; } },
   whooshUG: { pri: 2, ref: 2, g: 0.3, fn(o, t) { this.nz(o, t, { n: 'b', ft: 'lowpass', f: 300, f1: 1200, a: 0.3, d: 0.5, g: 0.35 }); return 0.8; } },
 };
 

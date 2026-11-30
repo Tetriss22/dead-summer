@@ -306,7 +306,7 @@ async function start() {
     let n = 0; for (const [z, dmg] of hitMap) { const k = W.pellets > 1 ? Math.min(1, dmg / (W.dmg * 4)) : 1; z.hit(dmg, aim, W.kb * (0.35 + 0.65 * k)); if (n++ < 2) sfxAt('thud', z.p.x, z.p.y + 1.1, z.p.z, { heavy: w === 'pistol' ? 0.6 : 0.9 }); }
     // gunshots are loud: everything in range comes running (a couple of them shriek)
     let sh = 0; for (const z of zombies) if (z.hear(player.p.x, player.p.z, W.alert, player.floor) && sh < 2) { sh++; events.push(['shriek', z.p.x, z.p.y + 1.5, z.p.z, z.voice, 0.15 + Math.random() * 0.5]); }
-    player.ejectW = w; player.ejectT = w === 'pistol' ? 0.02 : 0.5; if (w === 'shotgun') sfx('pump', { delay: 0.3 }); if (w === 'rifle') sfx('bolt', { delay: 0.26 });
+    player.ejectW = w; player.ejectT = w === 'pistol' ? 0.02 : w === 'shotgun' ? 0.55 : 0.8; if (w === 'shotgun') sfx('pump', { delay: 0.4 }); if (w === 'rifle') sfx('bolt', { delay: 0.6 });
   }
   function eject(w) { ph.handR.getWorldPosition(mp); if (!(mp.y > player.p.y + 0.5)) mp.set(player.p.x, player.p.y + 1.3, player.p.z); sd.set(-aim.z, 0, aim.x); fx.casing(mp, sd, w === 'shotgun' ? 1 : w === 'rifle' ? 2 : 0, player.p.y); }
   function startReload() {
