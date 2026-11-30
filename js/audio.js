@@ -42,6 +42,16 @@ export class AudioEngine {
     this.L = { x: 0, y: 1.6, z: 0 }; this.st = { night: 0, rain: 0, space: 'out' }; this.acc = 0; this.duck = 0; this.chase = 0; this.beds = false; this.log = null;
     this.tim = { mbox: 3, chord: 0, cr: 0, dog: 20, drip: 0, sdrip: 0, beat: 0, buzz: 4, plop: 0, thunder: 12 }; this.chordI = 0;
   }
+  // ------------------------------------------------------------------ recorded one-shots (Pixabay, see CREDITS.md); decoded once, synth fallback if missing
+  loadSamples(base = './assets/audio/') {
+    this.smp ??= {}; if (typeof fetch === 'undefined') return Promise.resolve();
+    return Promise.all(SAMPLES.map((n) => fetch(base + n + '.ogg').then((r) => (r.ok ? r.arrayBuffer() : null)).then((ab) => ab && this.ctx.decodeAudioData(ab)).then((b) => { if (b) this.smp[n] = b; }).catch(() => {})));
+  }
+  // play a sample into o at t with random pitch (+-var) and gain (+-1.5 dB); returns its duration, or 0 when it is not loaded
+  sp(o, t, name, { g = 1, vr = 0.03, rate = 1 } = {}) {
+    const b = this.smp?.[name]; if (!b) return 0; const c = this.ctx, s2 = c.createBufferSource(), gn = c.createGain(), r = rate * (1 + (Math.random() * 2 - 1) * vr);
+    s2.buffer = b; s2.playbackRate.value = r; gn.gain.value = g * Math.pow(10, (Math.random() * 2 - 1) * 1.5 / 20); s2.connect(gn); gn.connect(o); s2.start(t); return b.duration / r;
+  }
   // ------------------------------------------------------------------ primitives
   env(g, t, a, d, peak) { const p = g.gain; p.setValueAtTime(0.0001, t); if (a > 0.0015) p.linearRampToValueAtTime(peak, t + a); else p.setValueAtTime(peak, t + 0.0005); p.exponentialRampToValueAtTime(0.0001, t + a + d); }
   nz(o, t, { n = 'w', ft = 'bandpass', f = 1000, f1 = 0, q = 1, a = 0.001, d = 0.1, g = 0.5, rate = 1 }) {
@@ -89,7 +99,7 @@ export class AudioEngine {
   }
   // play a sound: kind, world position (x,y,z), params. Returns nothing; safe to call at any rate (voice-capped).
   play(kind, x = this.L.x, y = this.L.y, z = this.L.z, p = {}) {
-    this.log?.push(kind); const R = RECIPES[kind]; if (!R) return; const t = this.ctx.currentTime + 0.005 + (p.delay || 0), vc = this.voice(R.pri, x, y, z, R.ref, p.bright ?? 1, t); if (!vc) return;
+    this.log?.push(kind); const R = RECIPES[kind]; if (!R) return; const t = this.ctx.currentTime + 0.005 + (p.delay || 0), vc = this.voice(R.pri, x, y, z, R.ref, p.bright ?? R.bright ?? 1, t); if (!vc) return;
     const dur = R.fn.call(this, vc.o, t, p, vc.dist); vc.v.end = t + dur + 0.25; vc.o.gain.setValueAtTime((R.g ?? 1) * (p.g ?? 1), t - 0.004);
     if (R.duck) this.duck = Math.max(this.duck, R.duck);
   }
@@ -249,9 +259,12 @@ export class AudioEngine {
 
 // ------------------------------------------------------------------ recipes: fn(out, t, params, distance) -> duration
 // pri: voice-steal priority, ref: panner reference distance (bigger = carries further), g: output gain
+const SAMPLES = ['pistol_shot', 'rifle_shot', 'rifle_bolt_open', 'rifle_bolt_close', 'rifle_rounds', 'shotgun_shell', 'shotgun_pump'];
 export const RECIPES = {
   gun: { pri: 6, ref: 9, g: 1.1, duck: 1, fn(o, t, p, dist) {
     const r = rr(0.95, 1.05), far = Math.min(1, dist / 40), nf = 1 - far;
+    if (p.w === 'pistol' && this.smp?.pistol_shot) return this.sp(o, t, 'pistol_shot', { g: 0.8 });
+    if (p.w === 'rifle' && this.smp?.rifle_shot) return this.sp(o, t, 'rifle_shot', { g: 1.15 });
     if (p.w === 'shotgun') { // wide, boomy: heavy low thump, dull blast with a softer attack, pellet crunch, long low rumble
       this.tn(o, t, { f: 115 * r, f1: 42, a: 0.003, d: 0.38, g: 1.25 }); this.tn(o, t + 0.004, { f: 68 * r, f1: 32, a: 0.006, d: 0.55, g: 0.9 });
       this.nz(o, t, { n: 'p', ft: 'lowpass', f: 2300 * (1 - far * 0.7), q: 0.6, a: 0.004, d: 0.2 * rr(0.9, 1.1), g: 1.0 * (0.4 + 0.6 * nf) });
@@ -270,17 +283,20 @@ export const RECIPES = {
     return 0.5 + far * 0.4; } },
   dry: { pri: 3, ref: 2, g: 0.4, fn(o, t) { this.mech(o, t, { tr: 0.5, f: 3600, d: 0.03, rg: 0.35 }); return 0.06; } },
   pump: { pri: 4, ref: 3, g: 0.5, fn(o, t) { // rack back (slide + clack), push forward (heavier lock)
+    if (this.smp?.shotgun_pump) return this.sp(o, t, 'shotgun_pump', { g: 1.1 });
     this.scrape(o, t, { f: 1300, f1: 2100, d: 0.09, g: 0.35 }); this.mech(o, t + 0.1, { tr: 0.7, f: 2400, f2: 4100, d: 0.07, rg: 0.55, body: 0.35, bf: 220 });
     this.scrape(o, t + 0.2, { f: 2100, f1: 1300, d: 0.08, g: 0.3 }); this.mech(o, t + 0.3, { tr: 0.9, f: 3600, f2: 2700, d: 0.1, rg: 0.7, body: 0.5, bf: 200 }); return 0.45; } },
   bolt: { pri: 4, ref: 3, g: 0.5, fn(o, t) { // lift, pull back, push forward, turn down to lock
+    if (this.smp?.rifle_bolt_open && this.smp?.rifle_bolt_close) { const d1 = this.sp(o, t, 'rifle_bolt_open', { g: 1.1, vr: 0.02 }); return d1 + 0.08 + this.sp(o, t + d1 + 0.08, 'rifle_bolt_close', { g: 1.1, vr: 0.02 }); }
     this.mech(o, t, { tr: 0.5, f: 2900, d: 0.05, rg: 0.45 }); this.scrape(o, t + 0.05, { f: 2600, f1: 3600, d: 0.09, g: 0.3 }); this.mech(o, t + 0.15, { tr: 0.6, f: 3800, f2: 5200, d: 0.06, rg: 0.5 });
     this.scrape(o, t + 0.3, { f: 3500, f1: 2500, d: 0.08, g: 0.28 }); this.mech(o, t + 0.39, { tr: 0.7, f: 3300, d: 0.07, rg: 0.55, body: 0.3 }); this.mech(o, t + 0.5, { tr: 0.8, f: 2500, f2: 4300, d: 0.09, rg: 0.6, body: 0.45, bf: 200 }); return 0.6; } },
-  magOut: { pri: 3, ref: 2, g: 0.5, fn(o, t) { this.mech(o, t, { tr: 0.5, f: 3400, d: 0.035, rg: 0.4 }); this.scrape(o, t + 0.03, { f: 1800, f1: 2800, d: 0.07, g: 0.22 }); this.nz(o, t + 0.12, { n: 'p', ft: 'bandpass', f: 900, q: 1.5, d: 0.03, g: 0.12 }); return 0.2; } },
-  magIn: { pri: 3, ref: 2, g: 0.5, fn(o, t) { // mag seated (double click), slide pulled and released (snap + ring)
+  magOut: { pri: 3, ref: 2, g: 0.32, bright: 0.12, fn(o, t) { this.mech(o, t, { tr: 0.5, f: 3400, d: 0.035, rg: 0.4 }); this.scrape(o, t + 0.03, { f: 1800, f1: 2800, d: 0.07, g: 0.22 }); this.nz(o, t + 0.12, { n: 'p', ft: 'bandpass', f: 900, q: 1.5, d: 0.03, g: 0.12 }); return 0.2; } },
+  magIn: { pri: 3, ref: 2, g: 0.32, bright: 0.12, fn(o, t) { // mag seated (double click), slide pulled and released (snap + ring)
     this.scrape(o, t - 0.02, { f: 2400, f1: 1600, d: 0.04, g: 0.15 }); this.mech(o, t + 0.02, { tr: 0.7, f: 2800, d: 0.04, rg: 0.45, body: 0.35 }); this.mech(o, t + 0.05, { tr: 0.8, f: 3300, d: 0.05, rg: 0.5, body: 0.25 });
     this.mech(o, t + 0.36, { tr: 0.5, f: 4200, d: 0.04, rg: 0.35 }); this.scrape(o, t + 0.37, { f: 3000, f1: 4200, d: 0.06, g: 0.22 }); this.mech(o, t + 0.47, { tr: 1.0, f: 4600, f2: 3100, d: 0.12, rg: 0.7, body: 0.35, bf: 260 }); return 0.6; } },
-  shellIn: { pri: 3, ref: 2, g: 0.5, fn(o, t) { this.nz(o, t, { n: 'p', ft: 'bandpass', f: 800, q: 1.2, a: 0.01, d: 0.03, g: 0.18 }); this.scrape(o, t + 0.015, { f: 1500, f1: 2300, d: 0.04, g: 0.18 }); this.mech(o, t + 0.05, { tr: 0.6, f: 3000, f2: 4400, d: 0.05, rg: 0.5, body: 0.25 }); return 0.12; } },
+  shellIn: { pri: 3, ref: 2, g: 0.5, fn(o, t) { if (this.smp?.shotgun_shell) return this.sp(o, t, 'shotgun_shell', { g: 1.1, vr: 0.04 }); this.nz(o, t, { n: 'p', ft: 'bandpass', f: 800, q: 1.2, a: 0.01, d: 0.03, g: 0.18 }); this.scrape(o, t + 0.015, { f: 1500, f1: 2300, d: 0.04, g: 0.18 }); this.mech(o, t + 0.05, { tr: 0.6, f: 3000, f2: 4400, d: 0.05, rg: 0.5, body: 0.25 }); return 0.12; } },
   rifleLoad: { pri: 3, ref: 2, g: 0.5, fn(o, t) { // bolt up/back, rounds pressed in, bolt forward/down
+    if (this.smp?.rifle_bolt_open && this.smp?.rifle_rounds && this.smp?.rifle_bolt_close) { this.sp(o, t, 'rifle_bolt_open', { g: 1.1, vr: 0.02 }); this.sp(o, t + 0.8, 'rifle_rounds', { g: 1.0, vr: 0.02 }); return 1.65 + this.sp(o, t + 1.65, 'rifle_bolt_close', { g: 1.1, vr: 0.02 }); }
     this.mech(o, t, { tr: 0.5, f: 2900, d: 0.05, rg: 0.45 }); this.scrape(o, t + 0.05, { f: 2600, f1: 3600, d: 0.1, g: 0.3 }); this.mech(o, t + 0.17, { tr: 0.6, f: 3800, d: 0.06, rg: 0.5 });
     for (let i = 0; i < 4; i++) { const tt = t + 0.55 + i * 0.33; this.nz(o, tt, { n: 'p', ft: 'bandpass', f: 900, q: 1.3, d: 0.025, g: 0.12 }); this.mech(o, tt + 0.03, { tr: 0.45, f: 3400 + i * 120, d: 0.04, rg: 0.4 }); }
     this.scrape(o, t + 1.95, { f: 3500, f1: 2500, d: 0.09, g: 0.28 }); this.mech(o, t + 2.05, { tr: 0.7, f: 3300, d: 0.07, rg: 0.55, body: 0.3 }); this.mech(o, t + 2.17, { tr: 0.8, f: 2500, f2: 4300, d: 0.09, rg: 0.6, body: 0.45, bf: 200 }); return 2.3; } },
@@ -328,7 +344,7 @@ export const RECIPES = {
 // ------------------------------------------------------------------ singleton used by the game; every call is a no-op without an AudioContext (headless, old browsers)
 export const audio = {
   e: null,
-  init() { if (this.e) return this.e; try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; this.e = new AudioEngine(new AC()); this.e.startBeds();
+  init() { if (this.e) return this.e; try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; this.e = new AudioEngine(new AC()); this.e.loadSamples(); this.e.startBeds();
       const v = +(localStorage.getItem('ds_vol') ?? 0.8); this.e.setVolume(isFinite(v) ? v : 0.8); if (localStorage.getItem('ds_mute') === '1') this.e.setMuted(true);
       document.addEventListener('visibilitychange', () => { if (!this.e) return; if (document.hidden) this.e.ctx.suspend(); else this.e.ctx.resume(); }); this.e.ctx.resume?.(); } catch (err) { console.warn('audio disabled', err); this.e = null; } return this.e; },
   play(kind, x, y, z, p) { if (!this.e) return; try { this.e.play(kind, x, y, z, p); } catch (err) { /* never let sound break the game */ } },

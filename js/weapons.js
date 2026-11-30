@@ -13,7 +13,7 @@ export const WEAPONS = {
   machete: { name: 'MACHETE', melee: true, dmg: 36, kb: 2.2, swing: 0.29, hitAt: 0.17, reach: 1.9, arc: 0.4, wear: 0.75, ts: 3.2, shake: 0.03, metal: true },
   pistol: { name: 'PISTOL', ammo: '9mm', mag: 7, dmg: 55, pellets: 1, spread: 0.012, range: 30, kb: 4.5, cycle: 0.28, reload: 1.4, alert: 25, shake: 0.14, flash: 160, slot: 2 },
   shotgun: { name: 'PUMP SHOTGUN', ammo: '12ga', mag: 6, dmg: 19, pellets: 8, spread: 0.17, range: 15, kb: 10, cycle: 0.95, reload: 0.55, perShell: true, alert: 30, shake: 0.5, flash: 320, slot: 3 },
-  rifle: { name: 'HUNTING RIFLE', ammo: '308', mag: 5, dmg: 150, pellets: 1, spread: 0.003, range: 62, kb: 7.5, cycle: 1.3, reload: 2.6, alert: 40, shake: 0.32, flash: 240, tracer: true, pierce: 2, slot: 4 },
+  rifle: { name: 'HUNTING RIFLE', ammo: '308', mag: 5, dmg: 150, pellets: 1, spread: 0.003, range: 62, kb: 7.5, cycle: 1.75, reload: 2.6, alert: 40, shake: 0.32, flash: 240, tracer: true, pierce: 2, slot: 4 },
 };
 export const AMMO = { '9mm': { name: '9MM', item: '9MM ROUNDS', w: 0.012 }, '12ga': { name: '12 GA', item: '12-GAUGE SHELLS', w: 0.04 }, '308': { name: '.308', item: '.308 ROUNDS', w: 0.025 } };
 export const FIREARMS = ['pistol', 'shotgun', 'rifle'], MELEE = ['crowbar', 'bat', 'machete'];

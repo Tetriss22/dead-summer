@@ -19,3 +19,7 @@ All six were modified: optimized (mesh simplification, textures resized + WebP, 
 - three.js r187 — MIT (vendor/three/LICENSE). Bebas Neue, Oswald (via @fontsource) — SIL OFL 1.1.
 
 Outfit pieces, loot items, buildings, vehicles, textures and the world are procedural (generated in code).
+
+## Sound effects
+
+Sound effects: Pixabay (Pixabay Content License) — mrfriends (pistol shot), freesound_community (shotgun reload), ivanisms (shotgun pump), sovetsky_rastov72 (Karabiner 98k). Trimmed, sliced and normalized into `assets/audio/*.ogg`; all other sounds are synthesized in `js/audio.js`.
