@@ -133,10 +133,6 @@ async function start() {
       d.va += (push * 26 - d.a * (push ? 0 : 3.2) - d.va * 4.5) * dt; d.cr = (d.cr || 0) - dt; if (Math.abs(d.va) > 1.6 && d.cr <= 0) { d.cr = 1.4; sfxAt('door', cx, d.y + 1.2, cz); } d.a = Math.max(-1.75, Math.min(1.75, d.a + d.va * dt)); if (Math.abs(d.a) >= 1.75) d.va = 0; d.g.rotation.y = d.base + d.a; } }
   const muzzle = new THREE.PointLight(0xffc070, 0, 14, 1.6); scene.add(muzzle);
   const fx = makeFx(scene, col); fx.onLand = (x, y, z, type, n) => audio.play('casing', x, y, z, { type, n }); let shake = 0;
-  // pistol laser + aim ring
-  const laser = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 0.025), new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 0.25, 0.2), toneMapped: false, fog: false })); laser.visible = false; scene.add(laser);
-  const ringPts = []; for (let i = 0; i <= 64; i++) ringPts.push(new THREE.Vector3(Math.cos(i / 64 * 6.283) * 2.5, 0, Math.sin(i / 64 * 6.283) * 2.5));
-  const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ringPts), new THREE.LineDashedMaterial({ color: 0x9a9284, dashSize: 0.16, gapSize: 0.2, transparent: true, opacity: 0, depthTest: false })); ring.computeLineDistances(); ring.visible = false; ring.renderOrder = 8; scene.add(ring);
 
   // ---------------- zombies
   const zr = mulberry(99), zombies = world.spawn.map(([x, z, t, f]) => new Zombie(scene, x, z, zr, t, f ?? 0));
@@ -206,7 +202,7 @@ async function start() {
   // ---------------- loop state
   const camT = new THREE.Vector3().copy(player.p), aim = new THREE.Vector3(1, 0, 0), aimPt = new THREE.Vector3(), ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.0);
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(); let near = null, frozen = false, forceCut = null, frames = 0, last = performance.now(), walkPose = 0, dbgMove = null, manual = false, started = false;
-  const g = { player, env, zombies, camYaw: YAW, car }; let camD = DIST, zoomD = null, camO = {}, ringA = 0, ugWant = false, ugK = 0, surfHid = false;
+  const g = { player, env, zombies, camYaw: YAW, car }; let camD = DIST, zoomD = null, camO = {}, ugWant = false, ugK = 0, surfHid = false;
 
   function updatePlayer(dt) {
     const s = player.stats;
@@ -279,9 +275,6 @@ async function start() {
       const L = beam.range * 0.6, rad = L * Math.tan(beam.ang * 0.85); cone.position.copy(torch.position); cone.scale.set(rad, rad, L); cone.lookAt(torch.target.position); coneU.uOp.value = bf * env.night * (0.05 + 0.04 * env.rain); cone.visible = bf > 0;
       ph.lens.material.emissiveIntensity = bf * 6; player.beam = beam; player.lit = bf > 0.25 && env.night > 0.3; player.aimX = aim.x; player.aimZ = aim.z; }
     aura.position.copy(player.p).addScaledVector(FWD, -1.5).addScaledVector(RIGHT, 0.7); aura.position.y += 2.6; aura.intensity = 2 + 20 * env.night;
-    // laser + ring
-    laser.visible = false; ringA += ((pistol ? 1 : 0) - ringA) * Math.min(1, dt / 0.15); ring.material.opacity = 0.3 * ringA; ring.visible = ringA > 0.03; ring.scale.setScalar(0.74);
-    if (pistol) { const L = Math.min(22, Math.max(2, tmp.set(aimPt.x - player.p.x, 0, aimPt.z - player.p.z).length())); laser.scale.x = L; laser.position.copy(player.p).addScaledVector(aim, 0.5 + L / 2); laser.position.y += 1.32; laser.rotation.y = Math.atan2(-aim.z, aim.x); ring.position.set(player.p.x, player.p.y + 0.14, player.p.z); }
   }
   // ---------------- combat helpers
   const mp = new THREE.Vector3(), sd = new THREE.Vector3(), sd2 = new THREE.Vector3(), hitMap = new Map(), cand = [], BARREL = { pistol: 0.25, shotgun: 0.85, rifle: 1.0 };
@@ -372,7 +365,7 @@ async function start() {
     car.fuel = Math.max(0, car.fuel - Math.abs(car.v) * dt * 0.006);
     if (Math.abs(car.v) > 2.5) for (const z of zombies) { if (z.dead || z.floor !== player.floor) continue; const dx = z.p.x - (car.x + fx * 1.5 * sg), dz = z.p.z - (car.z + fz * 1.5 * sg); if (dx * dx + dz * dz < 2.9) { tmp.set(fx * sg + dx * 0.3, 0, fz * sg + dz * 0.3).normalize(); if (!z.dead && G.t - (car.hitS || -9) > 0.15) { car.hitS = G.t; sfxAt('carHit', z.p.x, z.p.y + 1, z.p.z); } z.hit(Math.abs(car.v) * 9, tmp, Math.abs(car.v) * 1.1); } }
     player.p.set(car.x, 0, car.z); player.speed = 0; aim.set(hx, 0, hz); aimPt.copy(player.p).addScaledVector(aim, 10 + car.v); player.facing = player.aimA = Math.atan2(hx, hz); player.aimV = 0; scatter(dt, car.x, car.z, 1.7, fx * car.v, fz * car.v);
-    player.lit = false; torch.intensity = 0; cone.visible = false; laser.visible = ring.visible = false; mouseDown = false; ring.material.opacity = 0;
+    player.lit = false; torch.intensity = 0; cone.visible = false; mouseDown = false;
   }
   function updateCutaway(dt) {
     if (player.floor === 2) return; let any = false;
