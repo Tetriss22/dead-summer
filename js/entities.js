@@ -201,7 +201,7 @@ export function animateHuman(h, dt, speed, mode) {
     else if (h.hitF && h.busy <= 0) play(h, 'hit', { once: true, ts: 1.4, fade: 0.06 });
     h._sw = sw > 0; h.fire = false; h.hitF = false; h.busy -= dt;
     if (h.busy <= 0) {
-      if (moving) play(h, run ? 'run' : 'walk', { ts: run ? speed / 5.2 : speed / 1.45 * h.def.wts });
+      if (moving) play(h, run ? 'run' : 'walk', { ts: (h.reverse ? -1 : 1) * (run ? speed / 5.2 : speed / 1.45 * h.def.wts) }); // reverse = backpedal
       else if (h.aiming) { play(h, 'aim', { ts: 0 }); h.act.time = 0.1; }
       else play(h, 'idle');
     }
@@ -287,17 +287,17 @@ export class Zombie {
   }
   hit(dmg, dir, kb = 4.5) {
     if (this.dead) return; this.hp -= dmg; this.knock.copy(dir).multiplyScalar(this.crawler ? kb * 0.3 : kb); this.hitT = 2.5; this.spin = (this.rnd() - 0.5) * 2.4; this.state = 'chase'; this.h.hitF = true;
-    if (this.hp <= 0) { this.dead = 0.001; this.bar.visible = false; this.h.dead = true; this.deadT = 0; events.push(['fall', this.p.x, this.p.y + 0.3, this.p.z, 1, 0.45]);
+    if (this.hp <= 0) { this.dead = 0.001; this.bar.visible = false; this.h.dead = true; this.deadT = 0; if (!this._fell) { this._fell = true; events.push(['exhale', this.p.x, this.p.y + 1.2, this.p.z, this.voice, 0.05], ['fall', this.p.x, this.p.y + 0.3, this.p.z, 1, 0.5]); } // one landing per body
       if (RAG.active < 6) { const g = startRagdoll(this.h, this.knock, this.rnd); if (g) { this.h.rag = g; this.h.act?.stop(); this.h.sys = null; this.h.state = null; this.h.blend = 0; } } }
   }
   update(dt, player, camQuat, frozen) {
     const h = this.h; this.p.y = floorY(this.floor); this.hitT = (this.hitT || 0) - dt;
-    if (this.dead && h.rag) { if (!frozen || h.rag.t < 9) stepRagdoll(h, h.rag, frozen ? 0 : dt); this.deadT = (this.deadT || 0) + dt; if (this.deadT > 60) { endRagdoll(h.rag); h.rag = null; this.dead = 0; this.deadT = 0; this.hp = this.maxHp; h.dead = false; h._dead = false; this.p.x = this.home.x; this.p.z = this.home.z; this.state = this.crawler ? 'lie' : 'wander'; } return; }
+    if (this.dead && h.rag) { if (!frozen || h.rag.t < 9) stepRagdoll(h, h.rag, frozen ? 0 : dt); this.deadT = (this.deadT || 0) + dt; if (this.deadT > 60) { endRagdoll(h.rag); h.rag = null; this.dead = 0; this.deadT = 0; this._fell = false; this.hp = this.maxHp; h.dead = false; h._dead = false; this.p.x = this.home.x; this.p.z = this.home.z; this.state = this.crawler ? 'lie' : 'wander'; } return; }
     if (this.dead) {
       if (this.dead < 1) { h.root.rotation.y += (this.spin || 0) * dt * (1 - this.dead); this.dead = Math.min(1, this.dead + dt * 1.2); this.p.x += this.knock.x * dt; this.p.z += this.knock.z * dt; this.knock.multiplyScalar(Math.max(0, 1 - dt * 5)); }
       animateHuman(h, frozen ? 0 : dt, 0, 'zombie');
       this.deadT = (this.deadT || 0) + dt;
-      if (this.deadT > 75) { this.dead = 0; this.deadT = 0; this.hp = this.maxHp; h.dead = false; this.p.x = this.home.x; this.p.z = this.home.z; this.state = this.crawler ? 'lie' : 'wander'; }
+      if (this.deadT > 75) { this.dead = 0; this.deadT = 0; this._fell = false; this.hp = this.maxHp; h.dead = false; this.p.x = this.home.x; this.p.z = this.home.z; this.state = this.crawler ? 'lie' : 'wander'; }
       return;
     }
     if (frozen) { animateHuman(h, 0, this.speed, 'zombie'); return; }

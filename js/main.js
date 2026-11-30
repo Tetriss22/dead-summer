@@ -58,7 +58,7 @@ async function start() {
   const player = {
     h: ph, p: ph.root.position, floor: 0, y: 0, body: 0, gear: gearStats(ph.gear, 0.1), battery: 100, batteries: 1, swapT: 0, driving: false, facing: 0, slot: -1, torchOn: true,
     weapon: 'crowbar', melee: 'crowbar', dur: { crowbar: 46, bat: 100, machete: 100 }, guns: ['pistol'], mag: { pistol: 7, shotgun: 0, rifle: 0 }, res: { '9mm': 14, '12ga': 0, '308': 0 },
-    aimA: 0, aimV: 0, reloadT: 0, reloadW: null, cycleT: 0, ejectT: 0, ejectW: null, recoil: 0, bandages: 2, food: 3, stepAcc: 0, buzzT: 0, dead: false, hurtT: 0, swingT: 0, speed: 0,
+    aimA: 0, aimV: 0, reloadT: 0, reloadW: null, cycleT: 0, ejectT: 0, ejectW: null, recoil: 0, bandages: 2, food: 3, stepAcc: 0, stepCd: 0, buzzT: 0, dead: false, hurtT: 0, swingT: 0, speed: 0,
     stats: { health: 78, stamina: 100, hunger: 62, thirst: 48, sleep: 66 },
     hurt(d) { if (this.dead) return; this.stats.health -= d * (1 - Math.min(0.75, this.gear.armor / 40)); this.hurtT = 0.5; ph.hitF = true; sfx('hurt'); if (this.stats.health <= 0) { this.stats.health = 0; this.dead = true; hud.toast('YOU DIED — RESPAWNING'); this.respawn = 4; } },
   };
@@ -210,7 +210,7 @@ async function start() {
     if (player.driving) { updateCar(dt); return; }
     let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), mz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     tmp.set(0, 0, 0).addScaledVector(RIGHT, mx).addScaledVector(FWD, mz); let runK = keys.ShiftLeft || keys.ShiftRight; if (dbgMove) { tmp.set(dbgMove[0], 0, dbgMove[1]); runK = dbgMove[2]; }
-    const run = runK && s.stamina > 1 && tmp.lengthSq() > 0, sp = run ? 5.6 : 3.1;
+    const run = runK && s.stamina > 1 && tmp.lengthSq() > 0, back = tmp.lengthSq() > 0 && (tmp.x * Math.sin(player.facing) + tmp.z * Math.cos(player.facing)) / Math.sqrt(tmp.lengthSq()) < -0.35, sp = (run ? 5.6 : 3.1) * (back ? 0.65 : 1); // backpedal slower
     // weighty movement: accelerate / decelerate instead of snapping to speed
     if (tmp.lengthSq() > 0) tmp.normalize().multiplyScalar(sp); { const ak = 1 - Math.exp(-dt * (tmp.lengthSq() > 0 ? 8 : 11)); vel.x += (tmp.x - vel.x) * ak; vel.z += (tmp.z - vel.z) * ak; }
     player.p.x += vel.x * dt; player.p.z += vel.z * dt; player.speed = Math.hypot(vel.x, vel.z); if (player.speed < 0.12) player.speed = 0;
@@ -233,7 +233,10 @@ async function start() {
       while (h > 0) { const st = Math.min(h, 1 / 120); player.aimV += (W0 * W0 * e - 2 * Z0 * W0 * player.aimV) * st; player.aimV = Math.max(-MAXW, Math.min(MAXW, player.aimV)); player.aimA += player.aimV * st; e = Math.atan2(Math.sin(tgt - player.aimA), Math.cos(tgt - player.aimA)); h -= st; }
       player.aimA = Math.atan2(Math.sin(player.aimA), Math.cos(player.aimA)); aim.set(Math.sin(player.aimA), 0, Math.cos(player.aimA)); }
     const want = player.aimA; let d = want - player.facing; d = Math.atan2(Math.sin(d), Math.cos(d)); player.facing += d * Math.min(1, dt * 16);
-    { const ad = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b)), mvA = player.speed > 0.4 ? Math.atan2(vel.x, vel.z) : player.facing, tg = Math.abs(ad(player.facing, mvA)) > 1.45 ? player.facing : mvA;
+    // legs relative to the aim: forward/strafe -> hips turn toward the move direction (max 60 deg, upper body keeps aiming);
+    // backwards -> hips face the aim side and the walk cycle plays in reverse (backpedal), so feet move with the ground
+    { const ad = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b)), moving = player.speed > 0.4, mvA = moving ? Math.atan2(vel.x, vel.z) : player.facing, dm = ad(mvA, player.facing), bk = moving && Math.abs(dm) > 1.95;
+      const off = bk ? ad(mvA + Math.PI, player.facing) : dm, tg = player.facing + Math.max(-1.05, Math.min(1.05, off)); ph.reverse = bk;
       player.body += ad(tg, player.body) * Math.min(1, dt * 8); ph.root.rotation.y = player.body; ph.twist = Math.max(-1.5, Math.min(1.5, ad(player.facing, player.body))); }
     // ---- weapons
     player.weapon = player.slot >= 2 && player.slot <= 4 && player.guns.includes(FIREARMS[player.slot - 2]) ? FIREARMS[player.slot - 2] : player.melee;
@@ -258,7 +261,8 @@ async function start() {
       if (on && m.userData.base) { const cyc = player.cycleT > 0 && ph.twoHand ? Math.sin(Math.max(0, Math.min(1, (W.cycle - player.cycleT - 0.3) / (W.cycle - 0.45))) * Math.PI) : 0; tmp.set(0, 0, 1).applyQuaternion(m.quaternion); m.position.copy(m.userData.base).addScaledVector(tmp, -(player.recoil * 0.09 + cyc * 0.05)); } }
     ph.holsterGun.visible = w !== 'pistol' && player.guns.includes('pistol'); if (ph.backBar) ph.backBar.visible = fire && player.melee === 'crowbar';
     // footsteps by surface (+ splashes when wet)
-    if (player.speed > 0.4) { player.stepAcc += player.speed * dt; const sl = player.speed > 4.2 ? 1.05 : 0.7; if (player.stepAcc > sl) { player.stepAcc -= sl; const sf = surfaceAt(), out = sf === 'asphalt' || sf === 'grass' || sf === 'wheat'; sfxAt('step', player.p.x, player.p.y + 0.05, player.p.z, { s: sf, run: player.speed > 4.2, wet: out && env.wet > 0.4 }); } } else player.stepAcc = 0.5;
+    if (player.speed > 0.4 && dt > 0) { player.stepCd -= dt; for (const fk of ['FootL', 'FootR']) { const fb = ph.bones[fk]; if (!fb) continue; const fy = fb.getWorldPosition(tmp2).y - player.p.y, st = (ph.feet ??= {})[fk] ??= { y: fy, dn: false };
+        const dn = fy < st.y - 0.0005; if (st.dn && !dn && fy < 0.2 && player.stepCd <= 0) { player.stepCd = 0.18; const sf = surfaceAt(), out = sf === 'asphalt' || sf === 'grass' || sf === 'wheat'; sfxAt('step', player.p.x, player.p.y + 0.05, player.p.z, { s: sf, run: player.speed > 4.2, wet: out && env.wet > 0.4 }); } st.dn = dn; st.y = fy; } }
 
     if (walkPose) { ph.phase = walkPose[0]; animateHuman(ph, 0, walkPose[1], 'player'); player.speed = walkPose[1]; } else animateHuman(ph, dt, player.speed, 'player');
     player.hurtT = Math.max(0, player.hurtT - dt);
