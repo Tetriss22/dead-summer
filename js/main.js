@@ -425,7 +425,7 @@ async function start() {
       if (!tz) for (const z of zombies) if (!z.dead && z.hitT > 0 && z.floor === player.floor && (!tz || z.hitT > tz.hitT)) tz = z;
       G.tz = tz; }
     while (events.length) { const e = events.pop(); if (typeof e === 'string') sfx(e); else sfxAt(e[0], e[1], e[2], e[3], { pitch: e[4], delay: e[5] || 0 }); }
-    fx.update(dt);
+    fx.dim = 0.2 + 0.8 * env.dayF; fx.update(dt);
     audio.update(dt, { x: player.p.x, y: player.p.y + 1.6, z: player.p.z, fx: FWD.x, fz: FWD.z, night: env.night, rain: env.rain, wet: env.wet, space: player.floor === 2 || ugK > 0.5 ? 'sub' : env.inside ? 'in' : 'out', chase: Math.min(1, chaseN / 3), car: player.driving ? car : null });
     updateCutaway(dt);
     // camera follow with slight aim lead

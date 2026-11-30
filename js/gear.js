@@ -6,8 +6,8 @@ export const SLOTS = ['HEAD', 'FACE', 'BODY', 'VEST', 'BACK', 'LEGS', 'FEET', 'W
 const H = Math.PI / 2;
 // build(g, h): g = slot group (head-local for HEAD/FACE, torso-local for BODY/VEST/BACK)
 export const ITEMS = {
-  cap: { slot: 'HEAD', name: 'RED BASEBALL CAP', armor: 0, weight: 0.1, noise: 0, build(g) {
-    const r = mk(0xc23a2a, 0.8), d = mk(0x8f2a1f, 0.8), s = new THREE.Group(); s.scale.setScalar(0.85); g.add(s); g = s;
+  cap: { slot: 'HEAD', name: 'RED BASEBALL CAP', armor: 0, weight: 0.1, noise: 0, hair: true, build(g) {
+    const r = mk(0xc23a2a, 0.8), d = mk(0x8f2a1f, 0.8), s = new THREE.Group(); s.scale.set(1.32, 1.62, 1.4); s.position.set(0, -0.026, 0.012); g.add(s); g = s;
     pt(g, G.dome, r, 0, 0.025, -0.008, 0.112, 0.088, 0.128); pt(g, G.box, d, 0, 0.03, 0.15, 0.165, 0.016, 0.13, 0.12); pt(g, G.sph, d, 0, 0.112, -0.008, 0.016, 0.01, 0.016); } },
   helmet: { slot: 'HEAD', name: 'MOTORCYCLE HELMET', armor: 7, weight: 1.4, noise: 0, drop: -1.72, build(g) {
     const s = mk(0x18181c, 0.22, 0.4);

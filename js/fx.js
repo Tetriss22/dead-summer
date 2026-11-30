@@ -18,7 +18,7 @@ export function makeFx(scene, col) {
   const NT = 12, tr = pool(new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, toneMapped: false }), NT); tr.renderOrder = 9; scene.add(tr);
   const TR = Array.from({ length: NT }, () => ({ t: 0, life: 0, a: new THREE.Vector3(), b: new THREE.Vector3(), w: 0.03, k: 1 })); let ti = 0;
   // ---- puffs (blood spray + dust)
-  const NP = 64, pf = pool(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false }), NP); pf.renderOrder = 7; scene.add(pf);
+  const NP = 64, pf = pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false, fog: false }), NP); pf.renderOrder = 7; scene.add(pf);
   const PF = Array.from({ length: NP }, () => ({ t: 0, life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), s0: 0, s1: 0, g: 0, fy: 0 })); let pi = 0;
   // ---- blood decals on the ground
   const ND = 40, dc = pool(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), ND); dc.renderOrder = 2; scene.add(dc);
@@ -38,13 +38,14 @@ export function makeFx(scene, col) {
     puff(pos, dir, kind, n = 6, fy = 0) {
       for (let j = 0; j < n; j++) { const f = PF[pi]; const idx = pi; pi = (pi + 1) % NP; f.p.copy(pos); f.fy = fy;
         const blood = kind === 'blood', sp = blood ? 2.5 : kind === 'spark' ? 5 : 1.2; f.v.set((Math.random() - 0.5) * sp, (blood ? 0.5 : 0.8) + Math.random() * sp * 0.6, (Math.random() - 0.5) * sp); if (dir) f.v.addScaledVector(dir, sp * (0.4 + Math.random() * 0.8));
-        f.t = f.life = blood ? 0.45 + Math.random() * 0.35 : kind === 'spark' ? 0.18 : 0.55 + Math.random() * 0.4; f.s0 = blood ? 0.05 + Math.random() * 0.05 : kind === 'spark' ? 0.025 : 0.12 + Math.random() * 0.1; f.s1 = blood ? f.s0 * 0.4 : kind === 'spark' ? 0.01 : f.s0 * 3.2; f.g = blood ? 9 : kind === 'spark' ? 6 : -0.4;
-        pf.setColorAt(idx, kind === 'blood' ? _c.setRGB(0.32 + Math.random() * 0.12, 0.02, 0.02) : kind === 'spark' ? _c.setRGB(1, 0.75, 0.35) : _c.setRGB(0.5, 0.46, 0.4)); }
+        f.t = f.life = blood ? 0.45 + Math.random() * 0.35 : kind === 'spark' ? 0.18 : 0.55 + Math.random() * 0.4; f.s0 = blood ? 0.05 + Math.random() * 0.05 : kind === 'spark' ? 0.025 : 0.07 + Math.random() * 0.07; f.s1 = blood ? f.s0 * 0.4 : kind === 'spark' ? 0.01 : f.s0 * 2.4; f.g = blood ? 9 : kind === 'spark' ? 6 : -0.4;
+        pf.setColorAt(idx, kind === 'blood' ? _c.setRGB(0.32 + Math.random() * 0.12, 0.02, 0.02) : kind === 'spark' ? _c.setRGB(1, 0.75, 0.35) : _c.setRGB(0.42 * api.dim, 0.39 * api.dim, 0.35 * api.dim)); }
       pf.instanceColor.needsUpdate = true; pf.visible = true;
     },
     decal(x, y, z, s = 1, floor = 0) { const d = DC[di]; d.on = true; d.x = x; d.y = y + 0.035 + di * 0.0004; d.z = z; d.s = s * (0.35 + Math.random() * 0.45); d.sx = 0.6 + Math.random() * 0.9; d.r = Math.random() * 6.28; d.floor = floor;
       dc.setColorAt(di, _c.setRGB(0.2 + Math.random() * 0.1, 0.012, 0.01)); dc.instanceColor.needsUpdate = true; putDecal(di); di = (di + 1) % ND; dc.instanceMatrix.needsUpdate = true; dc.visible = true; },
     setLayer(under) { if (under === layerUnder) return; layerUnder = under; for (let i = 0; i < ND; i++) putDecal(i); dc.instanceMatrix.needsUpdate = true; },
+    dim: 1, // dust is unlit: scaled by daylight so it never glows at night
     onLand: null, // (x, y, z, type) -> casing hit the ground (sound)
     update(dt) {
       if (flash.visible) { flashT -= dt; flash.scale.setScalar(flashS * (0.7 + Math.random() * 0.5)); if (flashT <= 0) flash.visible = false; }

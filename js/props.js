@@ -185,7 +185,9 @@ export function sign(B, x, z, ry, mat, w = 0.75, h = 0.75, ph = 2.2) {
   col.circle(x, z, 0.08);
 }
 export function trashBags(B, x, z, n = 3) {
-  for (let i = 0; i < n; i++) B.sph(M.gloss, x + rr(-0.5, 0.5), 0.24, z + rr(-0.5, 0.5), rr(0.28, 0.42), rr(0.22, 0.3), rr(0.28, 0.4), { c: pick([0x14161a, 0x1c1e22, 0x22262a]), ry: P() * 3 });
+  // matte, slumped bin bags with a tied knot (glossy black spheres read as a rendering glitch)
+  for (let i = 0; i < n; i++) { const bx = x + rr(-0.5, 0.5), bz = z + rr(-0.5, 0.5), c = pick([0x2c3329, 0x353b31, 0x262c24, 0x3a3f3a]), w = rr(0.26, 0.36);
+    B.sph(M.plain, bx, 0.17, bz, w, rr(0.17, 0.22), w * rr(0.8, 1.1), { c, ry: P() * 3 }); B.sph(M.plain, bx, 0.36, bz, w * 0.55, 0.12, w * 0.5, { c, ry: P() * 3 }); B.sph(M.plain, bx, 0.48, bz, 0.05, 0.06, 0.05, { c }); }
 }
 // ---------------------------------------------- vegetation (chunky voxel style)
 const LEAF = [0x6f9a3a, 0x5a8a30, 0x7ea845, 0x4a7828, 0x8aae4c, 0x55803a];

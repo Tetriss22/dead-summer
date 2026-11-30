@@ -10,7 +10,7 @@ const CHORDS = [[146.8, 174.6, 220], [116.5, 174.6, 233.1], [98, 146.8, 233.1], 
 
 export class AudioEngine {
   constructor(ctx) {
-    const c = this.ctx = ctx, sr = c.sampleRate; this.t0 = 0; this.vol = 0.8; this.muted = false;
+    const c = this.ctx = ctx, sr = c.sampleRate; this.t0 = 0; this.offline = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext; this.vol = 0.8; this.muted = false;
     this.master = c.createGain(); this.master.gain.value = this.vol;
     // glue compressor with a slow attack (Chrome's compressor crushes fast noisy transients), then a soft-knee clipper as the brick wall:
     // linear up to 0.6, saturates smoothly toward 0.98 for anything hotter (input range ±2) -> the output can never clip
@@ -21,7 +21,10 @@ export class AudioEngine {
     this.bus = {}; for (const [k, g] of [['music', 0.32], ['amb', 0.5], ['sfx', 1]]) { const n = c.createGain(); n.gain.value = g; n.connect(this.master); this.bus[k] = n; }
     // reverb
     this.verbIn = c.createGain(); this.conv = c.createConvolver(); this.verbOut = c.createGain(); this.verbOut.gain.value = 1;
-    this.verbIn.connect(this.conv); this.conv.connect(this.verbOut); this.verbOut.connect(this.master); this.irs = {}; this.space = null; this.setSpace('out', true);
+    this.verbOut.connect(this.master); this.irs = {}; this.space = null;
+    if (this.offline) { this.verbs = {}; for (const k in SPACES) { const cv2 = c.createConvolver(), g = c.createGain(); g.gain.value = 0; this.verbIn.connect(cv2); cv2.connect(g); g.connect(this.verbOut); this.verbs[k] = { cv: cv2, g, set: false }; } }
+    else { this.verbIn.connect(this.conv); this.conv.connect(this.verbOut); }
+    this.setSpace('out', true);
     // noise tables (rendered once)
     const mk = (sec, f) => { const b = c.createBuffer(1, Math.floor(sr * sec), sr), d = b.getChannelData(0); f(d); return b; };
     this.buf = {
@@ -60,18 +63,19 @@ export class AudioEngine {
       for (let k = 0; k < s.taps; k++) { const i = Math.floor(c.sampleRate * (0.012 + k * 0.021 + Math.random() * 0.03)); if (i < n) d[i] += (Math.random() < 0.5 ? -1 : 1) * 0.5 * Math.exp(-k * 0.3); } }
     return (this.irs[kind] = b);
   }
-  setSpace(kind, now) {
+  setSpace(kind, now, at) {
     if (this.space === kind) return; this.space = kind; const c = this.ctx, t = c.currentTime, s = SPACES[kind];
+    if (this.verbs) { const T = at ?? t; for (const k in this.verbs) { const v = this.verbs[k]; if (k === kind && !v.set) { v.cv.buffer = this.ir(k); v.set = true; } v.g.gain.setTargetAtTime(k === kind ? 1 : 0, T, now ? 0.001 : 0.12); } return; }
     if (now) { this.conv.buffer = this.ir(kind); this.verbOut.gain.value = 1; return; }
     this.verbOut.gain.setTargetAtTime(0, t, 0.04); setTimeout(() => { if (this.space !== kind) return; this.conv.buffer = this.ir(kind); this.verbOut.gain.setTargetAtTime(1, this.ctx.currentTime, 0.15); }, 140);
     this.baseWet = s.wet;
   }
   // ------------------------------------------------------------------ voices
-  voice(pri, x, y, z, ref = 3, bright = 1) {
-    const c = this.ctx, now = c.currentTime; let best = null;
+  voice(pri, x, y, z, ref = 3, bright = 1, at = this.ctx.currentTime) {
+    const c = this.ctx, now = at; let best = null;
     for (const v of this.voices) { if (v.end <= now) { best = v; break; } if (v.pri <= pri && (!best || v.pri < best.pri || (v.pri === best.pri && v.t < best.t))) best = v; }
     if (!best) return null; const v = best;
-    if (v.sg) v.sg.disconnect(); const sg = c.createGain(); sg.connect(v.inp); v.sg = sg; v.pri = pri; v.t = now; v.end = now + 3;
+    if (v.sg) { if (now - c.currentTime > 0.05) v.sg.gain.setValueAtTime(0, now); else v.sg.disconnect(); } const sg = c.createGain(); sg.connect(v.inp); v.sg = sg; v.pri = pri; v.t = now; v.end = now + 3;
     const L = this.L, dx = x - L.x, dy = y - L.y, dz = z - L.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
     const P = v.pan; if (P.positionX) { P.positionX.setValueAtTime(x, now); P.positionY.setValueAtTime(y, now); P.positionZ.setValueAtTime(z, now); } else P.setPosition(x, y, z);
     P.refDistance = ref; v.lp.frequency.setValueAtTime(Math.max(900, Math.min(18000, 18000 * Math.pow(Math.max(1, ref * 2.5) / Math.max(dist, 1), 1.1) * bright)), now);
@@ -80,8 +84,8 @@ export class AudioEngine {
   }
   // play a sound: kind, world position (x,y,z), params. Returns nothing; safe to call at any rate (voice-capped).
   play(kind, x = this.L.x, y = this.L.y, z = this.L.z, p = {}) {
-    this.log?.push(kind); const R = RECIPES[kind]; if (!R) return; const vc = this.voice(R.pri, x, y, z, R.ref, p.bright ?? 1); if (!vc) return;
-    const t = this.ctx.currentTime + 0.005 + (p.delay || 0), dur = R.fn.call(this, vc.o, t, p, vc.dist); vc.v.end = t + dur + 0.25; vc.o.gain.value = (R.g ?? 1) * (p.g ?? 1);
+    this.log?.push(kind); const R = RECIPES[kind]; if (!R) return; const t = this.ctx.currentTime + 0.005 + (p.delay || 0), vc = this.voice(R.pri, x, y, z, R.ref, p.bright ?? 1, t); if (!vc) return;
+    const dur = R.fn.call(this, vc.o, t, p, vc.dist); vc.v.end = t + dur + 0.25; vc.o.gain.setValueAtTime((R.g ?? 1) * (p.g ?? 1), t - 0.004);
     if (R.duck) this.duck = Math.max(this.duck, R.duck);
   }
   // ------------------------------------------------------------------ persistent beds: ambience + music
@@ -119,8 +123,8 @@ export class AudioEngine {
         d[t0 + i] += A * (0.9 * press + 0.55 * lp * Math.exp(-tt / 0.0035)); } }
     return (this._pb = b);
   }
-  engineOn(on) {
-    const c = this.ctx, t = c.currentTime;
+  engineOn(on, at, quiet) {
+    const c = this.ctx, t = at ?? c.currentTime, dl = t - c.currentTime;
     if (on && !this.eng) {
       const out = c.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(0.5, t + 0.45, 0.25); out.connect(this.bus.sfx);
       const src = c.createBufferSource(); src.buffer = this.pulseBuf(); src.loop = true; src.playbackRate.value = 0.3; src.playbackRate.setTargetAtTime(0.75, t + 0.3, 0.12);
@@ -135,12 +139,12 @@ export class AudioEngine {
       const mkN = (n, ft, f, q) => { const s2 = c.createBufferSource(); s2.buffer = this.buf[n]; s2.loop = true; const fl = c.createBiquadFilter(); fl.type = ft; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s2.connect(fl); fl.connect(g); g.connect(this.bus.sfx); s2.start(t, Math.random() * 2); return { s: s2, fl, g }; };
       const rum = mkN('b', 'lowpass', 180, 0.7), spray = mkN('w', 'highpass', 1500, 0.5), skid = mkN('w', 'bandpass', 2500, 1.2);
       { const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1500; skid.fl.disconnect(); skid.fl.connect(hp); hp.connect(skid.g); }
-      src.start(t + 0.3, Math.random() * 0.5); nIn.start(t + 0.3);
+      src.start(quiet ? t : t + 0.3, Math.random() * 0.5); nIn.start(quiet ? t : t + 0.3);
       this.eng = { out, src, lp, rasp, ng, rum, spray, skid, rpm: 750, gear: 0, srcs: [src, nIn, rum.s, spray.s, skid.s], chirpT: 0, slipPrev: 0 };
-      this.play('carDoor'); this.play('starter', undefined, undefined, undefined, { delay: 0.05 });
+      if (quiet) { out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(0.5, t); src.playbackRate.cancelScheduledValues(t); src.playbackRate.setValueAtTime(1.5, t); } else { this.play('carDoor', undefined, undefined, undefined, { delay: dl }); this.play('starter', undefined, undefined, undefined, { delay: dl + 0.05 }); }
     } else if (!on && this.eng) {
       const e = this.eng; this.eng = null; e.out.gain.setTargetAtTime(0, t, 0.12); for (const x of [e.rum, e.spray, e.skid]) x.g.gain.setTargetAtTime(0, t, 0.05); e.src.playbackRate.setTargetAtTime(0.35, t, 0.3);
-      for (const x of e.srcs) x.stop(t + 0.9); this.play('carDoor', undefined, undefined, undefined, { delay: 0.25 });
+      for (const x of e.srcs) x.stop(t + 0.9); this.play('carDoor', undefined, undefined, undefined, { delay: dl + 0.25 });
     }
   }
   engineUpdate(dt, s, now) {
@@ -163,9 +167,10 @@ export class AudioEngine {
   // s: { x, y, z, fx, fz, night, rain, wet, space, ugK, chase, car: { v, thr, slip } | null, outdoors }
   update(dt, s, now = this.ctx.currentTime) {
     const c = this.ctx, L = this.L, lis = c.listener; L.x = s.x; L.y = s.y; L.z = s.z;
-    if (lis.positionX) { lis.positionX.value = s.x; lis.positionY.value = s.y; lis.positionZ.value = s.z; lis.forwardX.value = s.fx; lis.forwardY.value = 0; lis.forwardZ.value = s.fz; lis.upX.value = 0; lis.upY.value = 1; lis.upZ.value = 0; }
+    if (this.offline) { for (const [k, v] of [['positionX', s.x], ['positionY', s.y], ['positionZ', s.z], ['forwardX', s.fx], ['forwardY', 0], ['forwardZ', s.fz], ['upX', 0], ['upY', 1], ['upZ', 0]]) lis[k].setValueAtTime(v, now); }
+    else if (lis.positionX) { lis.positionX.value = s.x; lis.positionY.value = s.y; lis.positionZ.value = s.z; lis.forwardX.value = s.fx; lis.forwardY.value = 0; lis.forwardZ.value = s.fz; lis.upX.value = 0; lis.upY.value = 1; lis.upZ.value = 0; }
     else { lis.setPosition(s.x, s.y, s.z); lis.setOrientation(s.fx, 0, s.fz, 0, 1, 0); }
-    this.setSpace(s.space); this.duck = Math.max(0, this.duck - dt * 0.6); this.chase += ((s.chase || 0) - this.chase) * Math.min(1, dt * 0.8);
+    this.setSpace(s.space, false, now); this.duck = Math.max(0, this.duck - dt * 0.6); this.chase += ((s.chase || 0) - this.chase) * Math.min(1, dt * 0.8);
     if (this.eng && s.car) this.engineUpdate(dt, s, now);
     if (!this.beds) return;
     this.acc += dt; if (this.acc < 0.066) return; const k = this.acc; this.acc = 0; const T = this.tim;
