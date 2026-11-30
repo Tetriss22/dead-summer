@@ -13,7 +13,7 @@ const K = {
 
 export class Env {
   constructor(scene) {
-    this.scene = scene; this.time = 19.2; this.day = 12; this.rain = 0; this.rainTarget = 0; this.wet = 0; this.auto = true; this.under = false; this.inside = 0; this.inK = 0; this.weatherT = 70; this.dayLen = 480;
+    this.scene = scene; this.time = 19.2; this.day = 12; this.rain = 0; this.rainTarget = 0; this.wet = 0; this.auto = true; this.under = false; this.inside = 0; this.inK = 0; this.weatherT = 300 + Math.random() * 240; // no rain at the start; it comes later and rarely this.dayLen = 480;
     this.dir = new THREE.DirectionalLight(0xffffff, 1); this.dir.castShadow = true;
     const s = this.dir.shadow; s.mapSize.set(2048, 2048); s.camera.left = -46; s.camera.right = 46; s.camera.top = 46; s.camera.bottom = -46; s.camera.near = 1; s.camera.far = 260; s.bias = -0.0005; s.normalBias = 0.06; s.radius = 2.5;
     scene.add(this.dir, this.dir.target);
@@ -79,7 +79,7 @@ export class Env {
   update(dt, focus, camPos) {
     this.time += dt * 24 / this.dayLen; if (this.time >= 24) { this.time -= 24; this.day++; }
     // weather
-    if (this.auto) { this.weatherT -= dt; if (this.weatherT < 0) { this.rainTarget = this.rainTarget > 0 ? 0 : 0.45 + Math.random() * 0.55; this.weatherT = this.rainTarget > 0 ? 45 + Math.random() * 60 : 70 + Math.random() * 120; } }
+    if (this.auto) { this.weatherT -= dt; if (this.weatherT < 0) { this.rainTarget = this.rainTarget > 0 || Math.random() > 0.35 ? 0 : 0.45 + Math.random() * 0.55; this.weatherT = this.rainTarget > 0 ? 45 + Math.random() * 60 : 200 + Math.random() * 220; } }
     this.rain += (this.rainTarget - this.rain) * Math.min(1, dt * 0.25);
     this.wet += ((this.rain > 0.05 ? 1 : 0) - this.wet) * Math.min(1, dt * (this.rain > 0.05 ? 0.12 : 0.02));
     const t = this.time, rain = this.rain;
