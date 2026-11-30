@@ -337,6 +337,8 @@ async function start() {
     const l = ['NOTHING USEFUL', 'FOUND: CANNED BEANS', 'FOUND: BANDAGE', 'FOUND: WATER BOTTLE', 'EMPTY'][Math.random() * 5 | 0]; hud.toast(l);
     if (l.includes('WATER')) player.stats.thirst = Math.min(100, player.stats.thirst + 25); if (l.includes('BEANS')) player.food++; if (l.includes('BANDAGE')) player.bandages++;
   }
+  // what the rain is hitting near the hero: metal (car roof / canopy / parked pickup), leaves (grass, wheat, yards) or hard ground
+  function rainSurf() { const p = player.p; if (player.driving || (Math.abs(p.x - 41) < 8 && Math.abs(p.z + 18) < 6) || Math.hypot(car.x - p.x, car.z - p.z) < 4) return 'metal'; const sf = surfaceAt(); return sf === 'grass' || sf === 'wheat' ? 'leaf' : 'hard'; }
   function surfaceAt() {
     const p = player.p;
     if (player.floor === 2) { const s2 = world.subway.stair; return p.x > s2.x0 && p.x < s2.x1 && p.z > s2.z0 && p.z < s2.z1 ? 'metal' : 'tile'; }
@@ -424,7 +426,7 @@ async function start() {
       G.tz = tz; }
     while (events.length) { const e = events.pop(); if (typeof e === 'string') sfx(e); else sfxAt(e[0], e[1], e[2], e[3], { pitch: e[4], delay: e[5] || 0 }); }
     fx.dim = 0.2 + 0.8 * env.dayF; fx.update(dt);
-    audio.update(dt, { x: player.p.x, y: player.p.y + 1.6, z: player.p.z, fx: FWD.x, fz: FWD.z, night: env.night, rain: env.rain, wet: env.wet, space: player.floor === 2 || ugK > 0.5 ? 'sub' : env.inside ? 'in' : 'out', chase: Math.min(1, chaseN / 3), car: player.driving ? car : null });
+    audio.update(dt, { x: player.p.x, y: player.p.y + 1.6, z: player.p.z, fx: FWD.x, fz: FWD.z, night: env.night, rain: env.rain, wet: env.wet, space: player.floor === 2 || ugK > 0.5 ? 'sub' : env.inside ? 'in' : 'out', chase: Math.min(1, chaseN / 3), car: player.driving ? car : null, rainSurf: rainSurf() });
     updateCutaway(dt);
     // camera follow with slight aim lead
     tmp.copy(player.p).addScaledVector(aim, Math.min(5, tmp2.set(aimPt.x - player.p.x, 0, aimPt.z - player.p.z).length() * 0.16));

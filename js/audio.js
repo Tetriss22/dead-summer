@@ -40,7 +40,7 @@ export class AudioEngine {
       v.inp.connect(v.lp); v.lp.connect(v.pan); v.pan.connect(this.bus.sfx); v.pan.connect(v.wet); v.wet.connect(this.verbIn); this.voices.push(v);
     }
     this.L = { x: 0, y: 1.6, z: 0 }; this.st = { night: 0, rain: 0, space: 'out' }; this.acc = 0; this.duck = 0; this.chase = 0; this.beds = false; this.log = null;
-    this.tim = { mbox: 3, chord: 0, cr: 0, dog: 20, drip: 0, sdrip: 0, beat: 0, buzz: 4 }; this.chordI = 0;
+    this.tim = { mbox: 3, chord: 0, cr: 0, dog: 20, drip: 0, sdrip: 0, beat: 0, buzz: 4, plop: 0, thunder: 12 }; this.chordI = 0;
   }
   // ------------------------------------------------------------------ primitives
   env(g, t, a, d, peak) { const p = g.gain; p.setValueAtTime(0.0001, t); if (a > 0.0015) p.linearRampToValueAtTime(peak, t + a); else p.setValueAtTime(peak, t + 0.0005); p.exponentialRampToValueAtTime(0.0001, t + a + d); }
@@ -89,11 +89,48 @@ export class AudioEngine {
     if (R.duck) this.duck = Math.max(this.duck, R.duck);
   }
   // ------------------------------------------------------------------ persistent beds: ambience + music
+  // ---------------------------------------------------------------- rain: granular droplet beds (rendered once), live plops, thunder
+  // A loop buffer of `rate` droplet impacts per second: each droplet is a 2-15 ms damped resonance (pitch 1.5-8 kHz by default) with a tiny
+  // click, power-law amplitudes (many tiny, few loud), equal-power stereo spread. Wrapped around the end so the loop is seamless.
+  dropBuf(sec, rate, o = {}) {
+    const c = this.ctx, sr = c.sampleRate, n = Math.floor(sec * sr), b = c.createBuffer(2, n, sr), L = b.getChannelData(0), R = b.getChannelData(1);
+    const { fLo = 1500, fHi = 8000, dLo = 0.002, dHi = 0.015, low = 0.2, lowLo = 450, lowHi = 1400, partials = 1, ring = 1, click = 0.5, curve = 4 } = o;
+    for (let k = 0, cnt = Math.floor(rate * sec); k < cnt; k++) {
+      const t0 = Math.random() * n | 0, lo = Math.random() < low, f = lo ? rr(lowLo, lowHi) : fLo * Math.pow(fHi / fLo, Math.random()), tau = rr(dLo, dHi) * (lo ? 1.6 : 1) * ring / 5;
+      const amp = 0.03 + Math.pow(Math.random(), curve), pan = Math.random() * Math.PI / 2, gl = Math.cos(pan), gr = Math.sin(pan), len = Math.min(Math.floor(tau * 6 * sr), Math.floor(0.05 * sr)), ph = Math.random() * 6.28;
+      for (let i = 0; i < len; i++) { const e = Math.exp(-i / (tau * sr)); let v = Math.sin(ph + 6.2832 * f * i / sr); for (let p = 1; p < partials; p++) v += Math.sin(ph * p + 6.2832 * f * (1 + p * 1.37) * i / sr) * 0.5 / p;
+        v *= amp * e; if (i < 10) v += amp * click * (Math.random() * 2 - 1) * (1 - i / 10); const ix = (t0 + i) % n; L[ix] += v * gl; R[ix] += v * gr; } }
+    let ss = 0; for (let i = 0; i < n; i++) ss += L[i] * L[i] + R[i] * R[i]; const g = 0.12 / Math.sqrt(ss / (2 * n) + 1e-12); for (let i = 0; i < n; i++) { L[i] *= g; R[i] *= g; }
+    return b;
+  }
+  rainBeds(A, loop) {
+    const c = this.ctx, t = c.currentTime, R = this.rainL = {};
+    if (!this._rb) this._rb = { light: this.dropBuf(5.3, 420), heavy: this.dropBuf(6.1, 2600, { low: 0.3, curve: 3 }), tin: this.dropBuf(4.7, 70, { fLo: 2200, fHi: 5200, dLo: 0.02, dHi: 0.045, low: 0, partials: 3, click: 0.25, curve: 2.5 }),
+      leaf: this.dropBuf(5.7, 900, { fLo: 700, fHi: 2600, dLo: 0.003, dHi: 0.009, low: 0.4, lowLo: 300, lowHi: 700, click: 1.2, curve: 3 }) };
+    R.lp = c.createBiquadFilter(); R.lp.type = 'lowpass'; R.lp.frequency.value = 16000; R.lp.Q.value = 0.5; R.lp.connect(A);
+    const src = (buf, out, off) => { const s2 = c.createBufferSource(), g = c.createGain(); s2.buffer = buf; s2.loop = true; g.gain.value = 0; s2.connect(g); g.connect(out); s2.start(t, off ?? Math.random() * buf.duration); return g; };
+    R.light = src(this._rb.light, R.lp); R.heavy = src(this._rb.heavy, R.lp); R.tin = src(this._rb.tin, R.lp); R.leaf = src(this._rb.leaf, R.lp);
+    // indoors: the same droplets heard through a roof = low muffled drumming
+    const dl = c.createBiquadFilter(); dl.type = 'lowpass'; dl.frequency.value = 420; dl.Q.value = 0.8; const dp = c.createBiquadFilter(); dp.type = 'peaking'; dp.frequency.value = 140; dp.gain.value = 6; dl.connect(dp); dp.connect(A); R.drum = src(this._rb.heavy, dl);
+    const w = loop('p', 'lowpass', 900, 0.5, R.lp); R.wash = w.g; // very low body bed
+  }
+  rainUpdate(s, now, k, sub, ins, out) {
+    const R = this.rainL, r = s.rain, T = this.tim, sf = s.rainSurf || 'hard', st = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+    const o = sub ? 0 : 1, lightK = st(0.02, 0.35, r) * (1 - st(0.45, 0.9, r) * 0.6), heavyK = st(0.3, 0.95, r), dryOut = out ? 1 : 0;
+    R.light.gain.setTargetAtTime(o * dryOut * lightK * 0.5, now, 0.5); R.heavy.gain.setTargetAtTime(o * dryOut * heavyK * 0.55, now, 0.5);
+    R.tin.gain.setTargetAtTime(o * (sf === 'metal' ? 1 : 0) * st(0.05, 0.6, r) * 0.5, now, 0.3); R.leaf.gain.setTargetAtTime(o * dryOut * (sf === 'leaf' ? 0.5 : 0.12) * st(0.05, 0.7, r), now, 0.5);
+    R.drum.gain.setTargetAtTime(ins ? st(0.05, 0.8, r) * 0.9 : 0, now, 0.5); R.wash.gain.setTargetAtTime(o * r * (ins ? 0.012 : 0.02), now, 0.6); R.lp.frequency.setTargetAtTime(ins ? 1100 : 16000, now, 0.3);
+    // heavier drops into puddles: a quick downward bubble chirp
+    if (out && r > 0.1 && (T.plop -= k) <= 0) { T.plop = rr(0.03, 0.22) / (r * r + 0.05); const n = 1 + (Math.random() * 3 | 0);
+      this.oneShot(this.bus.amb, now + 0.01, (o2, t) => { for (let i = 0; i < n; i++) { const f = rr(450, 900), tt = t + rr(0, 0.09); this.tn(o2, tt, { f, f1: f * rr(0.45, 0.65), a: 0.002, d: rr(0.02, 0.06), g: rr(0.01, 0.035) * (0.5 + r) }); } }, rr(-0.9, 0.9), 0.08); }
+    // distant thunder when it pours
+    if (!sub && r > 0.62 && (T.thunder -= k) <= 0) { T.thunder = rr(18, 45); const pan = rr(-0.7, 0.7), mf = ins ? 0.6 : 1;
+      this.oneShot(this.bus.amb, now + 0.05, (o2, t) => { this.nz(o2, t, { n: 'b', ft: 'lowpass', f: 160, a: 0.6, d: 4.5, g: 0.55 * mf }); for (let i = 0; i < 4; i++) this.nz(o2, t + 0.3 + i * rr(0.4, 0.9), { n: 'b', ft: 'lowpass', f: rr(180, 320), a: 0.08, d: rr(0.6, 1.4), g: rr(0.2, 0.4) * mf }); this.nz(o2, t, { n: 'p', ft: 'bandpass', f: 500, q: 0.7, a: 0.05, d: 0.8, g: 0.06 * mf }); }, pan, 0.5); }
+  }
   startBeds() {
     if (this.beds) return; this.beds = true; const c = this.ctx, A = this.bus.amb, M = this.bus.music, t = c.currentTime;
     const loop = (n, ft, f, q, out) => { const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf[n]; s.loop = true; fl.type = ft; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(out); s.start(t, Math.random()); return { s, fl, g }; };
-    this.rain = loop('p', 'lowpass', 3500, 0.5, A); { const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 350; this.rain.s.disconnect(); this.rain.s.connect(hp); hp.connect(this.rain.fl); }
-    this.rainHiss = loop('w', 'highpass', 6000, 0.5, A);
+    this.rainBeds(A, loop);
     this.wind = loop('b', 'bandpass', 420, 0.8, A); this.gust = 0.3; this.gustV = 0;
     this.cicada = loop('w', 'bandpass', 5200, 7, A); { const am = c.createOscillator(), ag = c.createGain(); am.frequency.value = 47; ag.gain.value = 0.5; const mid = c.createGain(); mid.gain.value = 0.5; this.cicada.fl.disconnect(); this.cicada.fl.connect(mid); mid.connect(this.cicada.g); am.connect(ag); ag.connect(mid.gain); am.start(t); }
     // fluorescent hum under the gas station canopy (positional)
@@ -176,7 +213,7 @@ export class AudioEngine {
     this.acc += dt; if (this.acc < 0.066) return; const k = this.acc; this.acc = 0; const T = this.tim;
     const sub = s.space === 'sub', ins = s.space === 'in', out = !sub && !ins, rain = sub ? 0 : s.rain, nt = s.night;
     // rain bed: bright outdoors, muffled drumming indoors, a faint wash down in the subway
-    this.rain.g.gain.setTargetAtTime(sub ? s.rain * 0.025 : rain * (ins ? 0.24 : 0.3), now, 0.4); this.rain.fl.frequency.setTargetAtTime(sub ? 400 : ins ? 1100 : 4200, now, 0.3); this.rainHiss.g.gain.setTargetAtTime(out ? rain * 0.05 : 0, now, 0.4);
+    this.rainUpdate(s, now, k, sub, ins, out);
     // wind gusts (smooth random walk)
     this.gustV += (Math.random() - 0.5) * k * 1.6 - this.gustV * k * 0.6; this.gust = Math.max(0, Math.min(1, this.gust + this.gustV * k));
     this.wind.g.gain.setTargetAtTime(sub ? 0 : (0.06 + 0.2 * this.gust + 0.1 * rain) * (ins ? 0.3 : 1), now, 0.5); this.wind.fl.frequency.setTargetAtTime(260 + this.gust * 520, now, 0.6);
@@ -193,7 +230,7 @@ export class AudioEngine {
     // crickets at night outdoors, drips, distant dog, subway drips
     if (out && nt > 0.4 && rain < 0.5 && (T.cr -= k) <= 0) { T.cr = rr(0.08, 0.3); const f = rr(4100, 4900), n = 2 + (Math.random() * 3 | 0), g = rr(0.006, 0.02) * nt;
       this.oneShot(this.bus.amb, now + 0.01, (o, t) => { const os = c.createOscillator(), gg = c.createGain(); os.frequency.value = f; gg.gain.value = 0; os.connect(gg); gg.connect(o); for (let i = 0; i < n; i++) { gg.gain.setValueAtTime(g, t + i * 0.034); gg.gain.setValueAtTime(0, t + i * 0.034 + 0.016); } os.start(t); os.stop(t + n * 0.034 + 0.05); }, rr(-1, 1), 0); }
-    if (!sub && rain > 0.2 && (T.drip -= k) <= 0) { T.drip = rr(0.05, 0.35) / rain; this.oneShot(this.bus.amb, now + 0.01, (o, t) => { const f = rr(1600, 3400); this.tn(o, t, { f, f1: f * 0.55, d: 0.035, g: ins ? 0.05 : 0.025 }); }, rr(-1, 1), ins ? 0.2 : 0.1); }
+    if (ins && rain > 0.2 && (T.drip -= k) <= 0) { T.drip = rr(0.25, 1.4) / rain; this.oneShot(this.bus.amb, now + 0.01, (o, t) => { let tt = t; for (let i = 0, n = 1 + (Math.random() * 4 | 0); i < n; i++) { const f = rr(1100, 2600); this.tn(o, tt, { f, f1: f * 1.6, a: 0.002, d: 0.03, g: 0.035 }); tt += rr(0.03, 0.12); } }, rr(-0.8, 0.8), 0.25); } // gutter drips / trickle
     if (sub && (T.sdrip -= k) <= 0) { T.sdrip = rr(0.6, 2.8); this.oneShot(this.bus.amb, now + 0.01, (o, t) => { const f = rr(900, 1700); this.tn(o, t, { f, f1: f * 0.5, d: 0.05, g: 0.06 }); }, rr(-1, 1), 0.9); }
     if (!sub && (T.dog -= k) <= 0) { T.dog = rr(25, 70); const n = 2 + (Math.random() * 3 | 0), base = rr(380, 520), pan = rr(-0.9, 0.9);
       this.oneShot(this.bus.amb, now + 0.01, (o, t) => { for (let i = 0; i < n; i++) { const tt = t + i * rr(0.32, 0.45); this.voc(o, tt, { f: base * rr(0.95, 1.05), f1: base * 0.7, d: 0.13, form: [800, 1500, 2600], g: 0.07, breath: 0.4, lp: 1400 }); } }, pan, 0.6); }
