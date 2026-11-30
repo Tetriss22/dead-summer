@@ -267,7 +267,7 @@ export const RECIPES = {
     const r = rr(0.95, 1.05), far = Math.min(1, dist / 40), nf = 1 - far;
     if (p.w === 'pistol' && this.smp?.pistol_shot) return this.sp(o, t, 'pistol_shot', { g: 0.8 });
     if (p.w === 'rifle' && this.smp?.rifle_shot) return this.sp(o, t, 'rifle_shot', { g: 1.15 });
-    if (p.w === 'shotgun' && this.smp?.shotgun_shot) return this.sp(o, t, 'shotgun_shot', { g: 1.5 });
+    if (p.w === 'shotgun' && this.smp?.shotgun_shot) return this.sp(o, t, 'shotgun_shot', { g: 1.8 });
     if (p.w === 'shotgun') { // wide, boomy: heavy low thump, dull blast with a softer attack, pellet crunch, long low rumble
       this.tn(o, t, { f: 115 * r, f1: 42, a: 0.003, d: 0.38, g: 1.25 }); this.tn(o, t + 0.004, { f: 68 * r, f1: 32, a: 0.006, d: 0.55, g: 0.9 });
       this.nz(o, t, { n: 'p', ft: 'lowpass', f: 2300 * (1 - far * 0.7), q: 0.6, a: 0.004, d: 0.2 * rr(0.9, 1.1), g: 1.0 * (0.4 + 0.6 * nf) });
